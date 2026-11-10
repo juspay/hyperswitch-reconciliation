@@ -21,7 +21,10 @@ use common_types::recon_rule::search_identifier::SearchIdentifier;
 use common_types::recon_rule::strategies::one_to_one_strategy::SourceAccumulationMode;
 use common_types::recon_rule::tolerance_config::ToleranceConfig;
 use common_types::recon_rule::trigger::Trigger;
-use common_types::{recon_rule::entry_field::EntryField, units::FloatMajorUnit};
+use common_types::{
+    recon_rule::entry_field::EntryField, staging_entry::status::StagingEntryManualReviewData,
+    units::FloatMajorUnit,
+};
 
 #[derive(Debug, Clone)]
 pub enum ReconRuleEngine {
@@ -156,7 +159,7 @@ impl StagingEntryData {
 
 pub struct ReconTestEntry {
     pub staging_entry_data: StagingEntryData,
-    pub expected_result: ReconTestEntryExpectedResult,
+    pub expected_result: ReconTestOutcome,
     pub account_name: String,
 }
 
@@ -168,10 +171,35 @@ impl ReconTestEntry {
     ) -> Self {
         Self {
             staging_entry_data,
-            expected_result,
+            expected_result: ReconTestOutcome::Success(expected_result),
             account_name: account_name.to_string(),
         }
     }
+
+    pub fn failure(
+        staging_entry_data: StagingEntryData,
+        reason: StagingEntryManualReviewData,
+        account_balances: Vec<ExpectedAccountBalances>,
+        account_name: &str,
+    ) -> Self {
+        Self {
+            staging_entry_data,
+            expected_result: ReconTestOutcome::Failure {
+                reason,
+                account_balances,
+            },
+            account_name: account_name.to_string(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ReconTestOutcome {
+    Success(ReconTestEntryExpectedResult),
+    Failure {
+        reason: StagingEntryManualReviewData,
+        account_balances: Vec<ExpectedAccountBalances>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +217,52 @@ impl ExpectedSearchExpectation {
     }
 }
 
+/// Absolute account components after a processing step, in minor units.
+/// Each pair is (debits, credits); omitted components must remain zero.
+#[derive(Debug, Default)]
+pub struct ExpectedAccountBalances {
+    pub account_name: String,
+    pub pending: (i64, i64),
+    pub expected: (i64, i64),
+    pub matched: (i64, i64),
+    pub mismatched: (i64, i64),
+    pub posted: (i64, i64),
+}
+
+impl ExpectedAccountBalances {
+    pub fn new(account_name: &str) -> Self {
+        Self {
+            account_name: account_name.to_string(),
+            ..Self::default()
+        }
+    }
+
+    pub fn pending(mut self, debits: i64, credits: i64) -> Self {
+        self.pending = (debits, credits);
+        self
+    }
+
+    pub fn expected(mut self, debits: i64, credits: i64) -> Self {
+        self.expected = (debits, credits);
+        self
+    }
+
+    pub fn matched(mut self, debits: i64, credits: i64) -> Self {
+        self.matched = (debits, credits);
+        self
+    }
+
+    pub fn mismatched(mut self, debits: i64, credits: i64) -> Self {
+        self.mismatched = (debits, credits);
+        self
+    }
+
+    pub fn posted(mut self, debits: i64, credits: i64) -> Self {
+        self.posted = (debits, credits);
+        self
+    }
+}
+
 #[derive(Debug)]
 pub struct ReconTestEntryExpectedResult {
     pub expected_staging_entry_status: ApiStagingEntryCoarseStatus,
@@ -198,6 +272,7 @@ pub struct ReconTestEntryExpectedResult {
     pub expected_transaction_amounts: Option<(FloatMajorUnit, FloatMajorUnit)>,
     pub expected_search_group_status: Option<SearchGroupStatus>,
     pub expected_search_expectations: Option<Vec<ExpectedSearchExpectation>>,
+    pub expected_account_balances: Option<Vec<ExpectedAccountBalances>>,
 }
 
 pub struct ReconTestEntryExpectedResultBuilder {
@@ -208,6 +283,7 @@ pub struct ReconTestEntryExpectedResultBuilder {
     expected_transaction_amounts: Option<(FloatMajorUnit, FloatMajorUnit)>,
     expected_search_group_status: Option<SearchGroupStatus>,
     expected_search_expectations: Option<Vec<ExpectedSearchExpectation>>,
+    expected_account_balances: Option<Vec<ExpectedAccountBalances>>,
 }
 
 impl Default for ReconTestEntryExpectedResultBuilder {
@@ -226,6 +302,7 @@ impl ReconTestEntryExpectedResultBuilder {
             expected_transaction_amounts: None,
             expected_search_group_status: None,
             expected_search_expectations: None,
+            expected_account_balances: None,
         }
     }
 
@@ -277,6 +354,11 @@ impl ReconTestEntryExpectedResultBuilder {
         self
     }
 
+    pub fn expected_account_balances(mut self, balances: Vec<ExpectedAccountBalances>) -> Self {
+        self.expected_account_balances = Some(balances);
+        self
+    }
+
     pub fn build(self) -> ReconTestEntryExpectedResult {
         ReconTestEntryExpectedResult {
             expected_staging_entry_status: self
@@ -292,6 +374,7 @@ impl ReconTestEntryExpectedResultBuilder {
             expected_transaction_amounts: self.expected_transaction_amounts,
             expected_search_group_status: self.expected_search_group_status,
             expected_search_expectations: self.expected_search_expectations,
+            expected_account_balances: self.expected_account_balances,
         }
     }
 }
