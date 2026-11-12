@@ -8,6 +8,7 @@
     clippy::missing_panics_doc,
     clippy::large_futures
 )]
+pub mod account_balance_test;
 pub mod account_test;
 pub mod audit_trail_test;
 pub mod auth_test;
