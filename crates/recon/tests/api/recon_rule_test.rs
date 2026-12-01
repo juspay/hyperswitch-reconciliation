@@ -609,7 +609,7 @@ async fn process_transaction_uses_v2_all_trigger_when_all_conditions_match() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);
@@ -701,7 +701,7 @@ async fn process_transaction_uses_v2_any_trigger_when_any_condition_matches() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);
@@ -982,7 +982,7 @@ async fn process_transaction_prefers_highest_priority_active_rule(
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);
@@ -2512,7 +2512,7 @@ async fn multiple_rules_resilient_processing_one_rule_fails() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2567,7 +2567,7 @@ async fn multiple_rules_resilient_processing_one_rule_fails() {
             "/recon_engine/{}/process",
             staging_entry_confirmation.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2725,7 +2725,7 @@ async fn test_multiple_search_expectations() {
     // Process staging entry 1
     let process_1_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry_1.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2758,7 +2758,7 @@ async fn test_multiple_search_expectations() {
     // Process staging entry 2
     let process_2_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry_2.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2811,7 +2811,7 @@ async fn test_multiple_search_expectations() {
             "/recon_engine/{}/process",
             staging_entry_target.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
