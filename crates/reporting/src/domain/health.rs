@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-use api_models::reporting::health::ComponentHealth;
-use common_enums::reporting::health::HealthComponent;
+use common_enums::reporting::health::{ComponentHealth, HealthComponent};
 use error_stack::{Report, ResultExt};
 use recon_env::logging;
 

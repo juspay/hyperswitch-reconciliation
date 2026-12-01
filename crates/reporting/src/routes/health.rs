@@ -1,6 +1,6 @@
 use actix_web::{web, Responder};
-use api_models::reporting::health::{ComponentHealth, DeepHealthResponse};
-use common_enums::reporting::health::HealthComponent;
+use api_models::reporting::health::DeepHealthResponse;
+use common_enums::reporting::health::{ComponentHealth, HealthComponent};
 use utoipa::OpenApi;
 
 use super::AppState;
