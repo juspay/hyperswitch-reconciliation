@@ -14,9 +14,6 @@ use crate::errors::ReportingAppError;
 
 pub type ApplicationResult<T> = Result<T, Report<ReportingAppError>>;
 
-/// Config directory, relative to the workspace root, when `CONFIG_DIR` is not set.
-pub const DEFAULT_CONFIG_DIR: &str = "config/reporting";
-
 /// Prefix for environment variable overrides, e.g. `REPORTING__SERVER__PORT`.
 pub const ENV_PREFIX: &str = "REPORTING";
 
@@ -39,11 +36,10 @@ pub struct DatabaseConfig {
 }
 
 impl DatabaseConfig {
-    /// `section` names the config section in error messages, e.g. `database`.
-    pub fn validate(&self, section: &str) -> ApplicationResult<()> {
+    pub fn validate(&self) -> ApplicationResult<()> {
         let empty = |field: &str| {
             Err(Report::from(ReportingAppError::ValidationError(format!(
-                "{section}.{field} must not be empty"
+                "Database {field} must not be empty"
             ))))
         };
         if self.username.trim().is_empty() {
@@ -56,7 +52,7 @@ impl DatabaseConfig {
             return empty("host");
         }
         if self.dbname.trim().is_empty() {
-            return empty("dbname");
+            return empty("name");
         }
         Ok(())
     }
@@ -134,8 +130,7 @@ impl Config<SecuredSecret> {
     /// 2. Environment variables prefixed with `REPORTING`, levels separated by `__`.
     pub fn with_config_path(config_path: Option<PathBuf>) -> ApplicationResult<Self> {
         let environment = env::which().to_string();
-        let config_path =
-            recon_env::config::config_path_in(&environment, config_path, DEFAULT_CONFIG_DIR);
+        let config_path = recon_env::config::reporting_config_path(&environment, config_path);
 
         let config = recon_env::config::builder(&environment)
             .change_context(ReportingAppError::ValidationError(
@@ -161,7 +156,7 @@ impl Config<SecuredSecret> {
 
     pub fn validate(&self) -> ApplicationResult<()> {
         self.server.validate()?;
-        self.database.get_inner().validate("database")?;
+        self.database.get_inner().validate()?;
         self.secrets_management
             .validate()
             .change_context(ReportingAppError::ValidationError(

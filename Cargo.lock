@@ -4169,6 +4169,7 @@ dependencies = [
  "api_models",
  "async-trait",
  "clap",
+ "common_enums",
  "common_utils",
  "config",
  "error-stack",

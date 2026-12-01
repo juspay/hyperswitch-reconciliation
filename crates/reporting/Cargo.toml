@@ -8,6 +8,7 @@ default-run = "reporting"
 [dependencies]
 # First party deps
 api_models = { path = "../api_models" }
+common_enums = { path = "../common_enums" }
 common_utils = { path = "../common_utils" }
 external_services = { path = "../external_services" }
 masking = { package = "hyperswitch_masking", version = "0.0.1", features = ["serde"] }

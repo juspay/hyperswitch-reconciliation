@@ -9,7 +9,6 @@ use recon_env::logging;
 use crate::{routes::AppState, types::ApplicationResponse};
 
 /// Runs a handler and turns its result into an HTTP response.
-/// Authentication is added here once the Invokr callback endpoints exist.
 pub async fn server_wrap<F, Fut, T, E>(state: web::Data<AppState>, func: F) -> HttpResponse
 where
     F: FnOnce(AppState) -> Fut,

@@ -1,7 +1,5 @@
 use actix_web::http::StatusCode;
 
-pub mod health;
-
 #[derive(Debug)]
 pub enum ApplicationResponse<R> {
     Json { data: R, status: StatusCode },

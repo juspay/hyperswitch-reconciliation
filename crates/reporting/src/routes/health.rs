@@ -1,12 +1,10 @@
 use actix_web::{web, Responder};
+use api_models::reporting::health::{ComponentHealth, DeepHealthResponse};
+use common_enums::reporting::health::HealthComponent;
 use utoipa::OpenApi;
 
 use super::AppState;
-use crate::{
-    core,
-    services::api,
-    types::health::{ComponentHealth, DeepHealthResponse, HealthComponent},
-};
+use crate::{core, services::api};
 
 #[derive(OpenApi)]
 #[openapi(

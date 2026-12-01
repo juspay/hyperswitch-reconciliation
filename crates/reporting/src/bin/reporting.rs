@@ -35,6 +35,7 @@ async fn main() -> ApplicationResult<()> {
         conf.server,
         conf.logging
     );
+    logging::debug!(startup_config = ?conf);
 
     match initialize_server(conf).await {
         Ok((server, port, _config)) => {

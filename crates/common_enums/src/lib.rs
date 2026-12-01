@@ -1,5 +1,6 @@
 pub mod enums;
 pub mod linking;
+pub mod reporting;
 
 pub use enums::*;
 pub use linking::*;

@@ -1,25 +1,6 @@
+use common_enums::reporting::health::HealthComponent;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-
-/// Dependencies that `/health/deep` checks. Separate from recon's list: each binary checks
-/// only what it uses.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Serialize,
-    Deserialize,
-    ToSchema,
-    strum::Display,
-    strum::EnumIter,
-)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum HealthComponent {
-    Database,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "status", rename_all = "snake_case")]

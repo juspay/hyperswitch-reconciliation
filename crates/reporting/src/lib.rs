@@ -1,5 +1,3 @@
-//! Reporting service: generates reports and delivers them, driven by Invokr callbacks.
-//!
 //! This crate must not depend on `recon`. It shares the recon database through `storage_impl`.
 
 use actix_web::{
@@ -15,6 +13,7 @@ use tracing_actix_web::TracingLogger;
 
 pub mod config;
 pub mod core;
+pub mod domain;
 pub mod errors;
 pub mod openapi;
 pub mod routes;
