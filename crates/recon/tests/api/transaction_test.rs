@@ -823,7 +823,7 @@ pub async fn create_test_transaction(
 
             let response = client
                 .post(&format!("/recon_engine/{}/process", transaction_staging.id))
-                .with_auth(token)
+                .with_admin_key()
                 .send()
                 .await;
             assert_eq!(response.status(), 200);
@@ -949,7 +949,7 @@ pub async fn create_test_transaction(
                     "/recon_engine/{}/process",
                     confirmation_staging.id
                 ))
-                .with_auth(token)
+                .with_admin_key()
                 .send()
                 .await;
             assert_eq!(response.status(), 200);
@@ -3622,7 +3622,7 @@ async fn test_search_duplicate_after_void() {
     // Process the staging entry
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -3657,7 +3657,7 @@ async fn test_search_duplicate_after_void() {
             "/recon_engine/{}/process",
             staging_entry_duplicate.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -3705,7 +3705,7 @@ async fn test_search_duplicate_after_void() {
             "/recon_engine/{}/process",
             staging_entry_duplicate2.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -3824,7 +3824,7 @@ async fn test_search_duplicate_for_composite_unique_constraint() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);
@@ -3856,7 +3856,7 @@ async fn test_search_duplicate_for_composite_unique_constraint() {
             "/recon_engine/{}/process",
             staging_entry_duplicate.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response_duplicate.status(), 200);
@@ -3934,7 +3934,7 @@ async fn test_search_duplicate_for_composite_unique_constraint() {
             "/recon_engine/{}/process",
             staging_entry_partial.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response_partial.status(), 200);

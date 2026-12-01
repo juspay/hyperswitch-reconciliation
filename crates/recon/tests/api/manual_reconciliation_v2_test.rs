@@ -330,7 +330,7 @@ async fn link_ready_staging_entry(
 
     let response = client
         .post(&format!("/recon_engine/{}/process", created.id))
-        .with_auth(token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(response.status(), 200);
@@ -1621,7 +1621,7 @@ async fn v2_validates_staging_entry_links() {
     .await;
     let process = client
         .post(&format!("/recon_engine/{}/process", missing_unique.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process.status(), 200);

@@ -365,6 +365,10 @@
 - **Grouping Field Required**: ManySingle strategy requires valid grouping field for source aggregation
 - **Partial Payment Logic**: SingleMany strategy must handle partial payments correctly without negative remaining amounts
 
+### Manual Processing Authentication
+<!-- AI-UPDATED: 2026-11-30 - Manual processing is an admin operation, not a frontend action -->
+- `POST /recon_engine/{id}/process` and `/process_duplicate` require `Authorization: admin-api-key=<secret>`; JWTs are rejected. Admin lookup uses the physical staging-entry `id` without a profile header; merchant/profile scope comes from the stored entry, not the caller. Duplicate override still requires a duplicate-review entry.
+
 ### Rule Orchestration Gotchas
 
 <!-- AI-UPDATED: 2025-06-26 - Non-obvious business logic constraints -->
