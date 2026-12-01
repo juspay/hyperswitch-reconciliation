@@ -199,7 +199,7 @@ pub async fn create_test_staging_entry(
                                 // Process to get NeedsManualReview status
                                 client
                                     .post(&format!("/recon_engine/{}/process", staging_entry.id))
-                                    .with_auth(token)
+                                    .with_admin_key()
                                     .send()
                                     .await;
 
@@ -315,7 +315,7 @@ pub async fn create_test_staging_entry(
                 // Process the staging entry
                 let _process_response = client
                     .post(&format!("/recon_engine/{}/process", staging_entry.id))
-                    .with_auth(token)
+                    .with_admin_key()
                     .send()
                     .await;
 
@@ -435,7 +435,7 @@ pub async fn create_test_staging_entry(
                                             "/recon_engine/{}/process",
                                             staging_entry.id
                                         ))
-                                        .with_auth(token)
+                                        .with_admin_key()
                                         .send()
                                         .await;
                                     request
@@ -551,7 +551,7 @@ pub async fn create_test_staging_entry(
                             // Process to get NeedsManualReview status
                             client
                                 .post(&format!("/recon_engine/{}/process", staging_entry.id))
-                                .with_auth(token)
+                                .with_admin_key()
                                 .send()
                                 .await;
 
