@@ -86,7 +86,7 @@ impl ReconRule {
     }
 
     pub async fn list_active_by_rule_ids(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         rule_ids: Vec<String>,
     ) -> StorageResult<Vec<Self>> {
@@ -98,7 +98,7 @@ impl ReconRule {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<recon_rule::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await

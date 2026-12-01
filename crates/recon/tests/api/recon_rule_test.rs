@@ -810,7 +810,7 @@ async fn process_transaction_skips_inactive_rule() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);

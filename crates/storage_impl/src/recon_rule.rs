@@ -31,6 +31,12 @@ pub trait ReconRuleReadInterface {
         profile_id: &str,
         rule_ids: Vec<String>,
     ) -> StorageResult<Vec<ReconRule>>;
+
+    async fn list_active_recon_rules_by_ids(
+        &self,
+        profile_id: &str,
+        rule_ids: Vec<String>,
+    ) -> StorageResult<Vec<ReconRule>>;
 }
 
 #[async_trait]
@@ -42,16 +48,6 @@ pub trait ReconRuleWriteInterface {
         recon_rule: ReconRuleNew,
         accounts: Vec<ReconRuleAccountNew>,
     ) -> StorageResult<(ReconRule, Vec<ReconRuleAccount>)>;
-    async fn list_recon_rules_by_ids(
-        &self,
-        profile_id: &str,
-        rule_ids: Vec<String>,
-    ) -> StorageResult<Vec<ReconRule>>;
-    async fn list_active_recon_rules_by_ids(
-        &self,
-        profile_id: &str,
-        rule_ids: Vec<String>,
-    ) -> StorageResult<Vec<ReconRule>>;
     async fn update_recon_rule_by_id(
         &self,
         rule_id: &str,
@@ -92,6 +88,15 @@ impl ReconRuleReadInterface for Store {
         let conn = self.read_conn().await?;
         ReconRule::list_by_rule_ids(&conn, profile_id, rule_ids).await
     }
+
+    async fn list_active_recon_rules_by_ids(
+        &self,
+        profile_id: &str,
+        rule_ids: Vec<String>,
+    ) -> StorageResult<Vec<ReconRule>> {
+        let conn = self.read_conn().await?;
+        ReconRule::list_active_by_rule_ids(&conn, profile_id, rule_ids).await
+    }
 }
 
 #[async_trait]
@@ -130,24 +135,6 @@ impl ReconRuleWriteInterface for Store {
         .await
         .change_context(DatabaseError::Others)
         .attach("Failed to create recon rule with sources and targets in transaction")
-    }
-
-    async fn list_recon_rules_by_ids(
-        &self,
-        profile_id: &str,
-        rule_ids: Vec<String>,
-    ) -> StorageResult<Vec<ReconRule>> {
-        let conn = self.get_connection().await?;
-        ReconRule::list_by_rule_ids(&conn, profile_id, rule_ids).await
-    }
-
-    async fn list_active_recon_rules_by_ids(
-        &self,
-        profile_id: &str,
-        rule_ids: Vec<String>,
-    ) -> StorageResult<Vec<ReconRule>> {
-        let conn = self.get_connection().await?;
-        ReconRule::list_active_by_rule_ids(&conn, profile_id, rule_ids).await
     }
 
     async fn update_recon_rule_by_id(
