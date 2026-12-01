@@ -844,8 +844,13 @@ async fn process_transaction_skips_inactive_rule() {
     );
 }
 
+#[rstest]
+#[case(true)]
+#[case(false)]
 #[actix_web::test]
-async fn process_transaction_prefers_highest_priority_among_v1_and_v2_matches() {
+async fn process_transaction_prefers_highest_priority_active_rule(
+    #[case] high_priority_is_active: bool,
+) {
     let app = TestApp::new().await;
     let client = app.api_client();
     let (merchant_id, profile_id, token) = client.bootstrap("Test Merchant", "Test Profile").await;
@@ -916,6 +921,7 @@ async fn process_transaction_prefers_highest_priority_among_v1_and_v2_matches() 
         .send()
         .await;
     assert_eq!(low_priority_response.status(), 201);
+    let low_priority_rule: GetReconRuleResponse = low_priority_response.json().await.unwrap();
 
     let high_priority_response = client
         .post("/recon_rules/v2")
@@ -925,6 +931,16 @@ async fn process_transaction_prefers_highest_priority_among_v1_and_v2_matches() 
         .await;
     assert_eq!(high_priority_response.status(), 201);
     let high_priority_rule: GetReconRuleResponse = high_priority_response.json().await.unwrap();
+
+    if !high_priority_is_active {
+        let response = client
+            .put(&format!("/recon_rules/{}", high_priority_rule.rule_id))
+            .with_auth(&token)
+            .json(&serde_json::json!({ "is_active": false }))
+            .send()
+            .await;
+        assert_eq!(response.status(), 200);
+    }
 
     let transformation = create_transformation_config(
         &profile_id,
@@ -977,7 +993,12 @@ async fn process_transaction_prefers_highest_priority_among_v1_and_v2_matches() 
         ReconTriggerResponse::Failure(error) => panic!("Expected success, got failure: {error}"),
     };
 
-    assert_eq!(transaction.rule_id, high_priority_rule.rule_id);
+    let expected_rule_id = if high_priority_is_active {
+        high_priority_rule.rule_id
+    } else {
+        low_priority_rule.rule_id
+    };
+    assert_eq!(transaction.rule_id, expected_rule_id);
 }
 
 #[actix_web::test]

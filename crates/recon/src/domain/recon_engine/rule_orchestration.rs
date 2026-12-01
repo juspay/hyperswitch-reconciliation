@@ -67,18 +67,17 @@ pub async fn rule_orchestration_v2(
                 .map(|source| source.rule_id)
                 .collect::<Vec<String>>();
 
-            // Fetch the Recon Rules
+            // Only active rules may open new transactions. Confirmation mode deliberately
+            // includes inactive rules so existing expectations can still be fulfilled.
             let recon_rules = state
                 .store
-                .list_recon_rules_by_ids(&staging_entry.profile_id, rule_ids)
+                .list_active_recon_rules_by_ids(&staging_entry.profile_id, rule_ids)
                 .await
                 .change_context(ProcessingError::DatabaseError)?;
 
-            // Only active rules may open new transactions. Confirmation mode below deliberately
-            // skips this check so expectations opened before a rule was deactivated can still close.
+            // Filter by trigger and select the highest-priority active rule.
             let recon_rule = recon_rules
                 .into_iter()
-                .filter(|recon_rule| recon_rule.is_active)
                 .filter(|recon_rule| {
                     recon_rule
                         .strategy

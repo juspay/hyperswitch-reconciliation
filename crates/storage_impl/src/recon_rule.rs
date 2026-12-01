@@ -34,6 +34,11 @@ pub trait ReconRuleInterface {
         profile_id: &str,
         rule_ids: Vec<String>,
     ) -> StorageResult<Vec<ReconRule>>;
+    async fn list_active_recon_rules_by_ids(
+        &self,
+        profile_id: &str,
+        rule_ids: Vec<String>,
+    ) -> StorageResult<Vec<ReconRule>>;
     async fn update_recon_rule_by_id(
         &self,
         rule_id: &str,
@@ -109,6 +114,15 @@ impl ReconRuleInterface for Store {
     ) -> StorageResult<Vec<ReconRule>> {
         let conn = self.get_connection().await?;
         ReconRule::list_by_rule_ids(&conn, profile_id, rule_ids).await
+    }
+
+    async fn list_active_recon_rules_by_ids(
+        &self,
+        profile_id: &str,
+        rule_ids: Vec<String>,
+    ) -> StorageResult<Vec<ReconRule>> {
+        let conn = self.get_connection().await?;
+        ReconRule::list_active_by_rule_ids(&conn, profile_id, rule_ids).await
     }
 
     async fn update_recon_rule_by_id(
