@@ -13,9 +13,7 @@ pub fn create_openapi() -> OpenApi {
             InfoBuilder::new()
                 .title("Hyperswitch Reporting Service API")
                 .version(env!("CARGO_PKG_VERSION"))
-                .description(Some(
-                    "Endpoints Invokr calls to generate and deliver reports",
-                ))
+                .description(Some("Endpoints to generate and deliver reports"))
                 .build(),
         )
         .build();

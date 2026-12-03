@@ -1,6 +1,6 @@
 [package]
 name = "reporting"
-description = "Report generation and delivery service, driven by Invokr"
+description = "Report generation and delivery service"
 version = "0.1.0"
 edition = "2021"
 default-run = "reporting"
