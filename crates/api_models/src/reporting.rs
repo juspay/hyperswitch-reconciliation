@@ -1,5 +1,3 @@
-pub mod health;
-
 use std::collections::HashSet;
 
 use common_types::date_time::{TimeRange, TimeRangeValidation};

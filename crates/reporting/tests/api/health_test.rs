@@ -1,5 +1,5 @@
-use api_models::reporting::health::DeepHealthResponse;
-use common_enums::reporting::health::{ComponentHealth, HealthComponent};
+use api_models::health::{ComponentHealth, DeepHealthResponse};
+use common_enums::reporting::health::ReportingHealthComponent;
 use pretty_assertions::assert_eq;
 use strum::IntoEnumIterator;
 
@@ -22,10 +22,10 @@ async fn deep_health_reports_database_healthy() {
     let response = app.get("/health/deep").await;
 
     assert_eq!(response.status(), 200);
-    let body: DeepHealthResponse = response.json().await.unwrap();
+    let body: DeepHealthResponse<ReportingHealthComponent> = response.json().await.unwrap();
     assert_eq!(
         body.components,
-        HealthComponent::iter()
+        ReportingHealthComponent::iter()
             .map(|component| ComponentHealth::Healthy { component })
             .collect::<Vec<_>>()
     );

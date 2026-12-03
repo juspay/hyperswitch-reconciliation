@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use common_enums::reporting::health::{ComponentHealth, HealthComponent};
+use api_models::health::ComponentHealth;
+use common_enums::reporting::health::ReportingHealthComponent;
 use error_stack::{Report, ResultExt};
 use recon_env::logging;
 
@@ -8,10 +9,13 @@ use crate::{errors::health::HealthCheckError, routes::AppState};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub async fn check(state: &AppState, component: HealthComponent) -> ComponentHealth {
+pub async fn check(
+    state: &AppState,
+    component: ReportingHealthComponent,
+) -> ComponentHealth<ReportingHealthComponent> {
     let health_check = async {
         match component {
-            HealthComponent::Database => state
+            ReportingHealthComponent::Database => state
                 .store
                 .health_check()
                 .await

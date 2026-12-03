@@ -1,6 +1,6 @@
 use actix_web::{web, Responder};
-use api_models::reporting::health::DeepHealthResponse;
-use common_enums::reporting::health::{ComponentHealth, HealthComponent};
+use api_models::health::{ComponentHealth, DeepHealthResponse};
+use common_enums::reporting::health::ReportingHealthComponent;
 use utoipa::OpenApi;
 
 use super::AppState;
@@ -9,7 +9,11 @@ use crate::{core, services::api};
 #[derive(OpenApi)]
 #[openapi(
     paths(get_health, get_deep_health),
-    components(schemas(DeepHealthResponse, ComponentHealth, HealthComponent)),
+    components(schemas(
+        DeepHealthResponse<ReportingHealthComponent>,
+        ComponentHealth<ReportingHealthComponent>,
+        ReportingHealthComponent,
+    )),
     tags((name = "Health", description = "Health check endpoints")),
 )]
 pub struct HealthApi;
@@ -31,8 +35,8 @@ pub async fn get_health(state: web::Data<AppState>) -> impl Responder {
     path = "/health/deep",
     tag = "Health",
     responses(
-        (status = 200, description = "All dependencies are healthy", body = DeepHealthResponse),
-        (status = 503, description = "At least one dependency is unhealthy", body = DeepHealthResponse),
+        (status = 200, description = "All dependencies are healthy", body = DeepHealthResponse<ReportingHealthComponent>),
+        (status = 503, description = "At least one dependency is unhealthy", body = DeepHealthResponse<ReportingHealthComponent>),
     ),
 )]
 pub async fn get_deep_health(state: web::Data<AppState>) -> impl Responder {
