@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use api_models::health::ComponentHealth;
-use common_enums::HealthComponent;
+use common_enums::ReconHealthComponent;
 use error_stack::{Report, ResultExt};
 use recon_env::logging;
 
@@ -9,34 +9,37 @@ use crate::{errors::health::HealthCheckError, routes::AppState};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub async fn check(state: &AppState, component: HealthComponent) -> ComponentHealth {
+pub async fn check(
+    state: &AppState,
+    component: ReconHealthComponent,
+) -> ComponentHealth<ReconHealthComponent> {
     let health_check = async {
         match component {
-            HealthComponent::Database => state
+            ReconHealthComponent::Database => state
                 .store
                 .health_check()
                 .await
                 .change_context(HealthCheckError::DatabaseUnreachable),
-            HealthComponent::Encryption => state
+            ReconHealthComponent::Encryption => state
                 .encryption_client
                 .health_check()
                 .await
                 .change_context(HealthCheckError::EncryptionUnreachable),
-            HealthComponent::UserClient => state
+            ReconHealthComponent::UserClient => state
                 .user_client
                 .health_check()
                 .await
                 .change_context(HealthCheckError::UserClientUnreachable),
             // Each processor task holds the only receiver on its channel, so zero means it died.
             // An admin-stopped processor is still healthy; its run state is on the status API.
-            HealthComponent::ReconProcessor => {
+            ReconHealthComponent::ReconProcessor => {
                 if state.recon_processor_status.receiver_count() > 0 {
                     Ok(())
                 } else {
                     Err(Report::new(HealthCheckError::ProcessorNotAlive))
                 }
             }
-            HealthComponent::LinkingProcessor => {
+            ReconHealthComponent::LinkingProcessor => {
                 if state.linking_processor_status.receiver_count() > 0 {
                     Ok(())
                 } else {
