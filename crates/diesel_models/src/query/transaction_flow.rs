@@ -1,6 +1,6 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_utils::chunking::chunked;
-use diesel::{debug_query, pg::Pg};
+use diesel::{debug_query, pg::Pg, prelude::*};
 use error_stack::ResultExt;
 use recon_env::logging;
 
@@ -9,11 +9,64 @@ use crate::{
     errors::DatabaseError,
     query::generics,
     schema::transaction_flow,
-    transaction_flow::{DieselTransactionFlow, TransactionFlowNew},
+    transaction_flow::{DieselTransactionFlow, TransactionFlowNew, TransactionFlowUpdateInternal},
     StorageResult,
 };
 
 const TRANSACTION_FLOW_BATCH_CHUNK_SIZE: usize = 1000;
+
+impl DieselTransactionFlow {
+    pub async fn list_by_config_and_anchors(
+        conn: &impl ReadConnection,
+        flow_config_id: &str,
+        anchor_transaction_ids: &[String],
+    ) -> StorageResult<Vec<Self>> {
+        let query = transaction_flow::table
+            .filter(transaction_flow::flow_config_id.eq(flow_config_id.to_owned()))
+            .filter(transaction_flow::anchor_transaction_id.eq_any(anchor_transaction_ids.to_vec()))
+            .order((
+                transaction_flow::created_at.asc(),
+                transaction_flow::id.asc(),
+            ));
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<transaction_flow::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!(
+                "Error while listing transaction flows for flow_config_id: {flow_config_id} and anchor_transaction_ids: {anchor_transaction_ids:?}"
+            )
+        })
+    }
+
+    pub async fn update_by_id(
+        conn: &impl WriteConnection,
+        transaction_flow_id: &str,
+        transaction_flow_update: TransactionFlowUpdateInternal,
+    ) -> StorageResult<Self> {
+        generics::generic_update_with_unique_predicate_get_result::<
+            transaction_flow::table,
+            _,
+            _,
+            _,
+        >(
+            conn,
+            transaction_flow::id.eq(transaction_flow_id.to_owned()),
+            transaction_flow_update,
+        )
+        .await
+        .attach_with(|| {
+            format!(
+                "Error while updating transaction flow for transaction_flow_id: {transaction_flow_id}"
+            )
+        })
+    }
+}
 
 impl TransactionFlowNew {
     pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<DieselTransactionFlow> {

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::schema::search_entry_key;
 use crate::transaction::{
     RuleAccountTransactionOverviewRow, TransactionAccountView, TransactionOverviewRow,
-    TransactionRuleView, TransactionRuleViewPage, TransactionTimeBucketRow,
+    TransactionRuleIdRow, TransactionRuleView, TransactionRuleViewPage, TransactionTimeBucketRow,
 };
 use crate::{
     connection::{ReadConnection, WriteConnection},
@@ -223,6 +223,38 @@ impl Transaction {
                 "Error while finding transactions for profile_id: {profile_id} and transaction_ids: {primary_transaction_ids:?}"
             )
         })
+    }
+
+    pub async fn list_rule_ids_by_transaction_ids(
+        conn: &impl ReadConnection,
+        transaction_ids: &[String],
+    ) -> StorageResult<Vec<TransactionRuleIdRow>> {
+        let query = dsl::transaction
+            .filter(dsl::transaction_id.eq_any(transaction_ids.to_vec()))
+            .distinct_on(dsl::transaction_id)
+            .order((dsl::transaction_id.asc(), dsl::version.asc())) // TODO: Please check if ordering is needed.
+            .select((dsl::transaction_id, dsl::rule_id));
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        let rows: Vec<(String, String)> =
+            generics::db_metrics::track_database_call::<transaction::table, _, _>(
+                query.get_results_async(conn.inner()),
+                generics::db_metrics::DatabaseOperation::Filter,
+            )
+            .await
+            .change_context(errors::DatabaseError::Others)
+            .attach_with(|| {
+                format!("Error while listing rule ids for transaction_ids: {transaction_ids:?}")
+            })?;
+
+        Ok(rows
+            .into_iter()
+            .map(|(transaction_id, rule_id)| TransactionRuleIdRow {
+                transaction_id,
+                rule_id,
+            })
+            .collect())
     }
 
     pub async fn update_by_id(

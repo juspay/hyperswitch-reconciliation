@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use diesel_models::{
     entry::Entry,
-    entry_link::{DieselEntryLink, EntryLinkUpdate},
+    entry_link::{DieselEntryLink, EntryLinkUpdate, TransactionEdgeRow, WalkDirection},
     StorageResult,
 };
 
@@ -27,6 +27,20 @@ pub trait EntryLinkReadInterface {
         &self,
         limit: u16,
     ) -> StorageResult<Vec<DieselEntryLink>>;
+
+    async fn list_transaction_edges(
+        &self,
+        transaction_ids: &[String],
+        link_config_ids: &[String],
+        direction: WalkDirection,
+    ) -> StorageResult<Vec<TransactionEdgeRow>>;
+
+    async fn exists_processed_entry_link_between_transactions(
+        &self,
+        link_config_id: &str,
+        upstream_transaction_id: &str,
+        downstream_transaction_id: &str,
+    ) -> StorageResult<bool>;
 }
 
 #[async_trait]
@@ -70,6 +84,33 @@ impl EntryLinkReadInterface for Store {
     ) -> StorageResult<Vec<DieselEntryLink>> {
         let conn = self.read_conn().await?;
         DieselEntryLink::list_flow_pending(&conn, limit).await
+    }
+
+    async fn list_transaction_edges(
+        &self,
+        transaction_ids: &[String],
+        link_config_ids: &[String],
+        direction: WalkDirection,
+    ) -> StorageResult<Vec<TransactionEdgeRow>> {
+        let conn = self.read_conn().await?;
+        DieselEntryLink::list_transaction_edges(&conn, transaction_ids, link_config_ids, direction)
+            .await
+    }
+
+    async fn exists_processed_entry_link_between_transactions(
+        &self,
+        link_config_id: &str,
+        upstream_transaction_id: &str,
+        downstream_transaction_id: &str,
+    ) -> StorageResult<bool> {
+        let conn = self.read_conn().await?;
+        DieselEntryLink::exists_processed_between_transactions(
+            &conn,
+            link_config_id,
+            upstream_transaction_id,
+            downstream_transaction_id,
+        )
+        .await
     }
 }
 

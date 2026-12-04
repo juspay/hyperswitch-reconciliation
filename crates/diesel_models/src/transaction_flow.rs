@@ -1,6 +1,6 @@
 use common_types::flow::FlowPayload;
 use common_utils::{date_time, id_generation::generate_id_with_default_len};
-use diesel::{Insertable, Queryable};
+use diesel::{AsChangeset, Insertable, Queryable};
 use time::PrimitiveDateTime;
 
 use crate::schema::transaction_flow;
@@ -46,6 +46,29 @@ impl TransactionFlowNew {
             payload,
             created_at: now,
             last_modified_at: now,
+        }
+    }
+}
+
+#[derive(Debug, AsChangeset)]
+#[diesel(table_name = transaction_flow)]
+pub struct TransactionFlowUpdateInternal {
+    pub payload: FlowPayload,
+    pub last_modified_at: PrimitiveDateTime,
+}
+
+#[derive(Debug, Clone)]
+pub enum TransactionFlowUpdate {
+    PayloadUpdate { payload: FlowPayload },
+}
+
+impl From<TransactionFlowUpdate> for TransactionFlowUpdateInternal {
+    fn from(update: TransactionFlowUpdate) -> Self {
+        match update {
+            TransactionFlowUpdate::PayloadUpdate { payload } => Self {
+                payload,
+                last_modified_at: date_time::now(),
+            },
         }
     }
 }

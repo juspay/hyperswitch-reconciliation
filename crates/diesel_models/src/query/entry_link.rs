@@ -1,14 +1,16 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_enums::DieselEntryLinkFlowStatus;
 use common_utils::chunking::chunked;
-use diesel::{debug_query, pg::Pg, prelude::*};
+use diesel::{debug_query, dsl::exists, pg::Pg, prelude::*};
 use error_stack::ResultExt;
 use recon_env::logging;
 
 use crate::{
     connection::{ReadConnection, WriteConnection},
     entry::Entry,
-    entry_link::{DieselEntryLink, EntryLinkNew, EntryLinkUpdateInternal},
+    entry_link::{
+        DieselEntryLink, EntryLinkNew, EntryLinkUpdateInternal, TransactionEdgeRow, WalkDirection,
+    },
     errors::DatabaseError,
     query::generics,
     schema::{entry, entry_link},
@@ -87,6 +89,128 @@ impl DieselEntryLink {
         .await
         .change_context(DatabaseError::Others)
         .attach("Error while listing entry links pending flow processing")
+    }
+
+    pub async fn list_transaction_edges(
+        conn: &impl ReadConnection,
+        transaction_ids: &[String],
+        link_config_ids: &[String],
+        direction: WalkDirection,
+    ) -> StorageResult<Vec<TransactionEdgeRow>> {
+        let (upstream_entry, downstream_entry) =
+            diesel::alias!(entry as upstream_entry, entry as downstream_entry);
+
+        let query = entry_link::table
+            .inner_join(
+                upstream_entry.on(upstream_entry
+                    .field(entry::id)
+                    .eq(entry_link::confirmation_entry_id)),
+            )
+            .inner_join(
+                downstream_entry.on(downstream_entry
+                    .field(entry::id)
+                    .eq(entry_link::transaction_entry_id)),
+            )
+            .filter(entry_link::link_config_id.eq_any(link_config_ids.to_vec()))
+            .select((
+                upstream_entry.field(entry::logical_transaction_id),
+                downstream_entry.field(entry::logical_transaction_id),
+                entry_link::link_config_id,
+            ))
+            .distinct()
+            .into_boxed();
+
+        let query = match direction {
+            WalkDirection::Upstream => query.filter(
+                downstream_entry
+                    .field(entry::logical_transaction_id)
+                    .eq_any(transaction_ids.to_vec()),
+            ),
+            WalkDirection::Downstream => query.filter(
+                upstream_entry
+                    .field(entry::logical_transaction_id)
+                    .eq_any(transaction_ids.to_vec()),
+            ),
+        };
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        let edges: Vec<(String, String, String)> =
+            generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+                query.get_results_async(conn.inner()),
+                generics::db_metrics::DatabaseOperation::Filter,
+            )
+            .await
+            .change_context(DatabaseError::Others)
+            .attach_with(|| {
+                format!(
+                    "Error while listing {direction:?} transaction edges for transaction_ids: {transaction_ids:?}"
+                )
+            })?;
+
+        Ok(edges
+            .into_iter()
+            .map(
+                |(upstream_transaction_id, downstream_transaction_id, link_config_id)| {
+                    TransactionEdgeRow {
+                        upstream_transaction_id,
+                        downstream_transaction_id,
+                        link_config_id,
+                    }
+                },
+            )
+            .collect())
+    }
+
+    pub async fn exists_processed_between_transactions(
+        conn: &impl ReadConnection,
+        link_config_id: &str,
+        upstream_transaction_id: &str,
+        downstream_transaction_id: &str,
+    ) -> StorageResult<bool> {
+        let (upstream_entry, downstream_entry) =
+            diesel::alias!(entry as upstream_entry, entry as downstream_entry);
+
+        let query = diesel::select(exists(
+            entry_link::table
+                .inner_join(
+                    upstream_entry.on(upstream_entry
+                        .field(entry::id)
+                        .eq(entry_link::confirmation_entry_id)),
+                )
+                .inner_join(
+                    downstream_entry.on(downstream_entry
+                        .field(entry::id)
+                        .eq(entry_link::transaction_entry_id)),
+                )
+                .filter(entry_link::link_config_id.eq(link_config_id.to_owned()))
+                .filter(entry_link::flow_status.eq(DieselEntryLinkFlowStatus::Processed))
+                .filter(
+                    upstream_entry
+                        .field(entry::logical_transaction_id)
+                        .eq(upstream_transaction_id.to_owned()),
+                )
+                .filter(
+                    downstream_entry
+                        .field(entry::logical_transaction_id)
+                        .eq(downstream_transaction_id.to_owned()),
+                )
+                .select(entry_link::id),
+        ));
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+            query.get_result_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::FindOne,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!(
+                "Error while checking processed entry links for link_config_id: {link_config_id}, upstream_transaction_id: {upstream_transaction_id}, downstream_transaction_id: {downstream_transaction_id}"
+            )
+        })
     }
 
     pub async fn update_by_id(

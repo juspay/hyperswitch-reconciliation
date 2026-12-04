@@ -90,3 +90,16 @@ impl From<EntryLinkUpdate> for EntryLinkUpdateInternal {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy)]
+pub enum WalkDirection {
+    Upstream,
+    Downstream,
+}
+
+#[derive(Debug, Clone)]
+pub struct TransactionEdgeRow {
+    pub upstream_transaction_id: String,
+    pub downstream_transaction_id: String,
+    pub link_config_id: String,
+}

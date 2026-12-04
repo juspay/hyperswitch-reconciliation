@@ -17,8 +17,8 @@ use diesel_models::{
     search_group::{SearchGroup, SearchGroupUpdate},
     transaction::{
         RuleAccountTransactionOverviewRow, Transaction, TransactionAccountView, TransactionNew,
-        TransactionOverviewRow, TransactionRuleViewPage, TransactionTimeBucketRow,
-        TransactionUpdate,
+        TransactionOverviewRow, TransactionRuleIdRow, TransactionRuleViewPage,
+        TransactionTimeBucketRow, TransactionUpdate,
     },
     StorageResult,
 };
@@ -61,6 +61,11 @@ pub trait TransactionReadInterface {
         profile_id: &str,
         limit: Option<i64>,
     ) -> StorageResult<Vec<Transaction>>;
+
+    async fn list_transaction_rule_ids(
+        &self,
+        transaction_ids: &[String],
+    ) -> StorageResult<Vec<TransactionRuleIdRow>>;
 
     async fn list_with_accounts_and_entries(
         &self,
@@ -188,6 +193,14 @@ impl TransactionReadInterface for Store {
             limit,
         )
         .await
+    }
+
+    async fn list_transaction_rule_ids(
+        &self,
+        transaction_ids: &[String],
+    ) -> StorageResult<Vec<TransactionRuleIdRow>> {
+        let conn = self.read_conn().await?;
+        Transaction::list_rule_ids_by_transaction_ids(&conn, transaction_ids).await
     }
 
     async fn list_with_accounts_and_entries(

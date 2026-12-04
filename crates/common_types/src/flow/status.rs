@@ -18,6 +18,7 @@ pub enum DomainEntryLinkFlowStatus {
 #[serde(rename_all = "snake_case")]
 pub enum EntryLinkFlowFailureReason {
     InternalError,
+    NoFlowConfigFound,
 }
 
 impl From<DomainEntryLinkFlowStatus> for DieselEntryLinkFlowStatus {
@@ -27,6 +28,7 @@ impl From<DomainEntryLinkFlowStatus> for DieselEntryLinkFlowStatus {
             DomainEntryLinkFlowStatus::Processed => Self::Processed,
             DomainEntryLinkFlowStatus::Failed(reason) => match reason {
                 EntryLinkFlowFailureReason::InternalError => Self::FailedInternalError,
+                EntryLinkFlowFailureReason::NoFlowConfigFound => Self::FailedNoFlowConfigFound,
             },
         }
     }
@@ -39,6 +41,9 @@ impl From<DieselEntryLinkFlowStatus> for DomainEntryLinkFlowStatus {
             DieselEntryLinkFlowStatus::Processed => Self::Processed,
             DieselEntryLinkFlowStatus::FailedInternalError => {
                 Self::Failed(EntryLinkFlowFailureReason::InternalError)
+            }
+            DieselEntryLinkFlowStatus::FailedNoFlowConfigFound => {
+                Self::Failed(EntryLinkFlowFailureReason::NoFlowConfigFound)
             }
         }
     }

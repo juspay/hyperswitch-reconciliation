@@ -11,6 +11,7 @@ impl From<FlowProcessingError> for FlowProcessingErrorType {
             FlowProcessingError::DatabaseError => FlowProcessingErrorTypeV1::InternalError {
                 message: error.to_string(),
             },
+            FlowProcessingError::NoFlowConfigFound => FlowProcessingErrorTypeV1::NoFlowConfigFound,
         })
     }
 }

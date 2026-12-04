@@ -224,3 +224,9 @@ pub struct TransactionRuleViewPage {
     pub views: Vec<TransactionRuleView>,
     pub has_more: bool,
 }
+
+#[derive(Debug, Clone)]
+pub struct TransactionRuleIdRow {
+    pub transaction_id: String,
+    pub rule_id: String,
+}
