@@ -53,22 +53,15 @@ fn resolve_config_path(
 /// Get the Directory for the config file
 /// Read the env variable `CONFIG_DIR` or fallback to `config`
 pub fn get_config_directory() -> PathBuf {
-    config_directory_or("config")
-}
-
-/// Get the directory for the reporting service config file.
-/// Read the env variable `CONFIG_DIR` or fall back to `config/reporting`
-pub fn get_reporting_config_directory() -> PathBuf {
-    config_directory_or("config/reporting")
-}
-
-fn config_directory_or(default_config_dir: &str) -> PathBuf {
     let mut config_path = PathBuf::new();
 
-    let config_directory =
-        std::env::var(env::vars::CONFIG_DIR).unwrap_or_else(|_| default_config_dir.into());
+    let config_directory = std::env::var(env::vars::CONFIG_DIR).unwrap_or_else(|_| "config".into());
 
     config_path.push(env::workspace_path());
     config_path.push(config_directory);
     config_path
+}
+
+pub fn get_reporting_config_directory() -> PathBuf {
+    get_config_directory().join("reporting")
 }

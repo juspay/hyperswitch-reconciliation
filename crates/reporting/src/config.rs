@@ -126,7 +126,7 @@ impl Config<SecuredSecret> {
 
     /// Loads config in this order, later sources overriding earlier ones:
     /// 1. The config file. Without an explicit path it is `config.toml`, `sandbox.toml` or
-    ///    `prod.toml` in `CONFIG_DIR` (default `config/reporting`), picked by `RUN_ENV`.
+    ///    `prod.toml` in `$CONFIG_DIR/reporting` (default `config/reporting`), picked by `RUN_ENV`.
     /// 2. Environment variables prefixed with `REPORTING`, levels separated by `__`.
     pub fn with_config_path(config_path: Option<PathBuf>) -> ApplicationResult<Self> {
         let environment = env::which().to_string();
