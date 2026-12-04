@@ -4,7 +4,7 @@ use actix_web::Scope;
 use tokio::sync::watch;
 use utoipa_swagger_ui::SwaggerUi;
 
-use common_enums::{LinkingProcessorStatus, ReconProcessorStatus};
+use common_enums::{FlowProcessorStatus, LinkingProcessorStatus, ReconProcessorStatus};
 use recon_interfaces::secrets_interface::secret_state::RawSecret;
 
 use crate::config::{Config, IngestionServiceConfig};
@@ -21,9 +21,10 @@ const INGESTION_UPLOAD_TOTAL_LIMIT_BYTES: usize = 25 * 1024 * 1024;
 const INGESTION_UPLOAD_MEMORY_LIMIT_BYTES: usize = 25 * 1024 * 1024;
 
 use super::{
-    account, api_docs, audit_trail, auth, business_profile, entry, exception_management, health,
-    ingestion, link_config, linking_processor, merchant_account, metadata_schema, overview,
-    recon_engine, recon_rule, reporting, staging_entry, transaction, transformation,
+    account, api_docs, audit_trail, auth, business_profile, entry, exception_management,
+    flow_processor, health, ingestion, link_config, linking_processor, merchant_account,
+    metadata_schema, overview, recon_engine, recon_rule, reporting, staging_entry, transaction,
+    transformation,
 };
 
 #[derive(Clone)]
@@ -42,6 +43,7 @@ pub struct AppState {
     pub ingestion: IngestionState,
     pub recon_processor_status: watch::Sender<ReconProcessorStatus>,
     pub linking_processor_status: watch::Sender<LinkingProcessorStatus>,
+    pub flow_processor_status: watch::Sender<FlowProcessorStatus>,
     pub encryption_client: ApplicationEncryptionClient,
     pub user_client: external_services::UserClient,
     pub api_key_hash_key: ApiKeyHashKey,
@@ -346,6 +348,28 @@ impl LinkingProcessor {
             .service(
                 web::resource("/{entry_id}/process")
                     .route(web::post().to(linking_processor::process_entry)),
+            )
+    }
+}
+
+pub struct FlowProcessor;
+
+impl FlowProcessor {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/flow_processor")
+            .app_data(web::Data::new(state))
+            .service(
+                web::resource("/status")
+                    .route(web::get().to(flow_processor::get_processor_status))
+                    .route(web::post().to(flow_processor::set_processor_status)),
+            )
+            .service(
+                web::resource("/{entry_link_id}/enqueue")
+                    .route(web::post().to(flow_processor::enqueue_entry_link)),
+            )
+            .service(
+                web::resource("/{entry_link_id}/process")
+                    .route(web::post().to(flow_processor::process_entry_link)),
             )
     }
 }

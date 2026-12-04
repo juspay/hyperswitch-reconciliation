@@ -6,11 +6,11 @@ use utoipa::{
 use crate::routes::{
     account::AccountApi, api_key::ApiKeyApi, audit_trail::AuditTrailApi, auth::AuthApi,
     business_profile::BusinessProfileApi, entry::EntryApi,
-    exception_management::ExceptionManagementApi, health::HealthApi, ingestion::IngestionApi,
-    link_config::LinkConfigApi, linking_processor::LinkingProcessorApi,
-    merchant_account::MerchantAccountApi, metadata_schema::MetadataSchemaApi,
-    overview::OverviewApi, recon_engine::ReconEngineApi, recon_rule::ReconRuleApi,
-    reporting::ReportApi, search_entry_key::SearchEntryKeyApi,
+    exception_management::ExceptionManagementApi, flow_processor::FlowProcessorApi,
+    health::HealthApi, ingestion::IngestionApi, link_config::LinkConfigApi,
+    linking_processor::LinkingProcessorApi, merchant_account::MerchantAccountApi,
+    metadata_schema::MetadataSchemaApi, overview::OverviewApi, recon_engine::ReconEngineApi,
+    recon_rule::ReconRuleApi, reporting::ReportApi, search_entry_key::SearchEntryKeyApi,
     search_expectation::SearchExpectationApi, search_group::SearchGroupApi,
     staging_entry::StagingEntryApi, transaction::TransactionApi, transformation::TransformationApi,
 };
@@ -117,6 +117,7 @@ pub fn create_openapi() -> OpenApi {
     openapi.merge(LinkConfigApi::openapi());
     openapi.merge(ReconEngineApi::openapi());
     openapi.merge(LinkingProcessorApi::openapi());
+    openapi.merge(FlowProcessorApi::openapi());
     openapi.merge(IngestionApi::openapi());
     openapi.merge(TransformationApi::openapi());
     openapi.merge(ReportApi::openapi());

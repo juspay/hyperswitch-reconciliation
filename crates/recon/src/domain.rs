@@ -1,6 +1,7 @@
 pub mod audit_trail;
 pub mod entry;
 pub mod exception_management;
+pub mod flow_processor;
 pub mod health;
 pub mod ingestion;
 pub mod linking_processor;
