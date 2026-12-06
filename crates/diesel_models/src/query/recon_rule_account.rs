@@ -43,4 +43,25 @@ impl ReconRuleAccount {
             )
         })
     }
+
+    /// All account mappings of the given rules, in a stable order.
+    pub async fn list_by_rule_ids(
+        conn: &impl ReadConnection,
+        rule_ids: Vec<String>,
+    ) -> StorageResult<Vec<Self>> {
+        let rule_count = rule_ids.len();
+        let query = dsl::recon_rule_account
+            .filter(dsl::rule_id.eq_any(rule_ids))
+            .order((dsl::rule_id.asc(), dsl::id.asc()));
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<recon_rule_account::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(errors::DatabaseError::Others)
+        .attach_with(|| format!("Error while listing recon rule accounts for {rule_count} rules"))
+    }
 }

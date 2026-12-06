@@ -38,6 +38,7 @@ use crate::{
 
 pub mod flows;
 pub mod implementations;
+pub mod lanes;
 pub mod process_duplicate;
 pub mod rule_orchestration;
 pub mod utils;

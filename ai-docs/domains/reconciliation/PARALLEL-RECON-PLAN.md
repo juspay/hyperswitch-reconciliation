@@ -13,9 +13,9 @@ This document records the agreed scope and direction. Proposed scheduler details
 | Stage | Status |
 |---|---|
 | 1. Sequential characterization tests | Committed as `e264a40`: `test(recon-engine): Add sequential balance characterization baselines` |
-| 2. Aggregated account-balance persistence | Implemented in the working tree (uncommitted) on 2026-11-12 using application-ordered additive updates; see the Stage 2 section for the final design. Awaiting user review. |
-| 3. Lane model and validation | Not started; requires approval after Stage 2. |
-| 4. Database-backed scheduler, concurrency one | Not started; requires approval after Stage 3. |
+| 2. Aggregated account-balance persistence | Reviewed and committed as `171a808`, using application-ordered additive updates; re-ported onto `main`'s read/write connection split in merge `5f48bdb` (2026-12-06). See the Stage 2 section for the final design. |
+| 3. Lane model | Reviewed and committed 2026-12-06 as `feat(recon-engine): Add lane model for partitioning reconciliation inputs`. Lanes are built from `recon_rule_account` only; the strategy cross-check was dropped. |
+| 4. Database-backed scheduler, concurrency one | Approved to start 2026-12-06; design under review, no code yet. |
 | 5. Concurrency tests and bounded parallel execution | Not started; requires approval after Stage 4. |
 
 The last completed Stage 1 verification ran **93 reconciliation-framework tests, all passing**, plus formatting and whitespace checks. Stage 2 verification results are recorded in the Stage 2 section below.
@@ -26,6 +26,7 @@ Before this work, the branch's background processors used a global queue with `B
 
 - Exactly **one reconciliation application process** runs the processors. Distributed ownership, leases, and multi-process worker coordination are out of scope.
 - Rule, transformation, and linking configuration stays unchanged while processing runs.
+- `recon_rule_account` rows are in sync with each rule's strategy. The lane plan is built from those rows alone. The rule update path does not re-sync them when a strategy's accounts change; fixing that is a separate change.
 - Operators do not perform manual reconciliation, direct processing, force processing, void/post, or other manual mutations concurrently with background processing.
 - Existing linking timing and arrival-order limitations are accepted for this implementation.
 - Linking stays **globally sequential** initially. Parallelizing linking is a separate change.
@@ -69,15 +70,13 @@ Within a profile, connect all source and target routing keys participating in ea
 
 For example, rules `A → B` and `B → C` can occupy separate lanes: the first uses `B` as Confirmation and the second uses `B` as Transaction. Both still update the same physical account row, which is why lane isolation alone is insufficient for balance persistence.
 
-### Validation requirements
+### Source of the graph
 
-The lane plan must agree with the configuration actually used by processing:
+Lanes are built from `recon_rule_account`, not from the strategy JSON. Rule resolution finds the rules an input can reach only through that index (by account and source/target type), for both Transaction and Confirmation inputs, so it is the relation that decides which inputs can touch the same rule's data. The strategy is the definition the index is generated from at rule creation, and the two are assumed to be in sync (see Operating Assumptions). No cross-validation is performed and building a plan cannot fail.
 
-- Rule strategy accounts and `recon_rule_account` mappings must agree.
-- Staging-entry/transformation processing mode must agree with the routing role.
-- Pending inputs with no matching configured routing key must still be processed into the existing no-rule/manual-review outcome, rather than disappear from discovery.
+Every rule of the profile is included regardless of `is_active`, because rule resolution does not filter on it. Triggers and priorities are ignored: two rules on the same source account always share a lane.
 
-The exact validation policy and orphan scheduling representation belong to Stage 3/4 review.
+An input whose account and processing mode no rule covers has no lane. It must still be processed into the existing no-rule/manual-review outcome; how such inputs are scheduled belongs to Stage 4.
 
 ## Why Linking Does Not Define Lane Edges
 
@@ -157,11 +156,19 @@ Run after the final code change, through `just test` (database dropped and recre
 
 Known limitation of the evidence: the HTTP test harness cannot inject a database failure in the middle of an engine commit, so rollback of entries, transaction versions and search artifacts on a mid-commit failure is covered by the unchanged `transaction_async` wrapping of each commit plus the direct flush rollback test, not by an end-to-end fault-injection test.
 
-## Stage 3 — Lane Model and Validation
+## Stage 3 — Lane Model
 
-Build and test the role-qualified graph and routing lookup. Validate the configuration invariants above, including same-role merging, cross-role separation, profile isolation, and unmapped inputs.
+Computes the partitioning only. It does not read staging entries, schedule, or execute anything, and nothing in production calls it yet.
 
-Keep this stage separate from execution so the partitioning can be reviewed before any processor behavior changes.
+- `crates/recon/src/domain/recon_engine/lanes.rs`: `LaneRole` (`Source` or `Target`, converted from a staging entry's processing mode and from a mapping row's account type), `LaneKey` (account ID plus role), `Lane` (an ID and its set of keys; a lane is defined by its keys alone), `ProfileLanePlan::build` (union-find over keys, each rule joins all of its keys, lanes numbered by smallest key so the plan is deterministic), `lane_for(account_id, role) -> Option<LaneId>`, and `load_profile_lane_plan(store, profile_id)`.
+- New read query `ReconRuleAccount::list_by_rule_ids`, exposed as `list_recon_rule_accounts_by_rule_ids`.
+
+Simplifications agreed during review: lanes do not carry rule IDs, no strategy parsing, no validation step or error type, and therefore no sequential fallback for an invalid plan in Stage 4. The only failure when loading a plan is a database error.
+
+### Stage 3 verification (2026-12-06)
+
+- `just test -p recon -p diesel_models --test-threads 2 --no-fail-fast lanes:: api::lane_plan_test api::recon_engine_test:: api::recon_rule_test account_balance`: **165 passed, 0 failed**. Includes 12 lane unit tests (re-run after the `LaneRole` change) (shared source, shared target, transitivity, cross-mode separation, two- and three-rule cycles, one-to-many, lookup, determinism, partition property, empty profile) and 2 database-backed tests (plan from API-created rules with profile isolation, empty profile).
+- `cargo fmt --all`, `cargo clippy --workspace --all-targets`, `git diff --check`: clean.
 
 ## Stage 4 — Database-Backed Scheduler, Concurrency One
 
