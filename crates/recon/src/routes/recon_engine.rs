@@ -2,6 +2,7 @@ use actix_web::{web, HttpRequest, Responder};
 use utoipa::OpenApi;
 
 use api_models::recon_engine::{
+    ProcessorActivityResponse, ProcessorLaneKeyResponse, ProcessorLaneResponse,
     ProcessorStatusRequest, ProcessorStatusResponse, ReconTriggerResponse,
 };
 
@@ -20,6 +21,9 @@ use super::AppState;
         schemas(
             ReconTriggerResponse,
             ProcessorStatusResponse,
+            ProcessorActivityResponse,
+            ProcessorLaneResponse,
+            ProcessorLaneKeyResponse,
             ProcessorStatusRequest
         )
     ),

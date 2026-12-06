@@ -5,7 +5,9 @@ use actix_web::{
     web, App,
 };
 use common_enums::LinkingProcessorStatus;
-use domain::recon_engine::processor_settings::{ProcessorSwitches, ReconProcessorSettings};
+use domain::recon_engine::processor_settings::{
+    ProcessorSwitches, ReconProcessorActivity, ReconProcessorHandle, ReconProcessorSettings,
+};
 use external_services::{
     faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
 };
@@ -135,6 +137,7 @@ pub async fn initialize_server(
     };
 
     let (sx, rx) = watch::channel(ReconProcessorSettings::default());
+    let (activity_sx, activity_rx) = watch::channel(ReconProcessorActivity::default());
     let (linking_sx, linking_rx) = watch::channel(LinkingProcessorStatus::Stopped);
 
     // Create encryption client
@@ -159,7 +162,10 @@ pub async fn initialize_server(
         faas,
         scheduler,
         ingestion,
-        recon_processor_settings: sx,
+        recon_processor: ReconProcessorHandle {
+            settings: sx,
+            activity: activity_rx,
+        },
         linking_processor_status: linking_sx,
         encryption_client,
         user_client,
@@ -169,6 +175,7 @@ pub async fn initialize_server(
     tokio::spawn(core::recon_engine::recon_processor_v2(
         state.clone(),
         ProcessorSwitches::new(rx),
+        activity_sx,
     ));
     tokio::spawn(core::linking_processor::linking_processor(
         state.clone(),

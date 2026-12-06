@@ -1,22 +1,26 @@
 use std::time::Duration;
 
 use api_models::recon_engine::{
-    ProcessorStatusRequest, ProcessorStatusResponse, ReconTriggerResponse,
+    ProcessorActivityResponse, ProcessorStatusRequest, ProcessorStatusResponse,
+    ReconTriggerResponse,
 };
 use common_enums::{DieselStagingEntryStatus, ReconProcessingMode};
 use common_types::staging_entry::status::DomainStagingEntryStatus;
 use error_stack::ResultExt;
 use recon_env::logging;
+use tokio::sync::watch;
 
 use crate::{
     domain::recon_engine::{
-        lane_scheduler::LaneScheduler, lane_work::StagingEntryLaneWork,
-        process_staging_entry_core_v2, processor_settings::ProcessorSwitches,
+        lane_scheduler::LaneScheduler,
+        lane_work::StagingEntryLaneWork,
+        process_staging_entry_core_v2,
+        processor_settings::{ProcessorSwitches, ReconProcessorActivity},
     },
     errors::{conversions::StorageErrorExt, recon_engine::ReconEngineResponse, ReconEngineError},
     routes::AppState,
     types::ApplicationResponse,
-    utils::recon_engine::{duration_from_millis, whole_millis},
+    utils::recon_engine::{duration_from_millis, lane_to_api_response, whole_millis},
 };
 
 pub async fn process_staging_entry(
@@ -77,7 +81,7 @@ pub async fn set_processor_status(
     state: AppState,
     request: ProcessorStatusRequest,
 ) -> ReconEngineResponse<()> {
-    state.recon_processor_settings.send_modify(|settings| {
+    state.recon_processor.settings.send_modify(|settings| {
         if let Some(status) = request.status {
             settings.status = status;
         }
@@ -107,8 +111,11 @@ pub async fn set_processor_status(
 pub async fn get_processor_status(
     state: &AppState,
 ) -> ReconEngineResponse<ProcessorStatusResponse> {
-    let settings = *state.recon_processor_settings.borrow();
+    let settings = *state.recon_processor.settings.borrow();
+    let activity = state.recon_processor.activity.borrow().clone();
     let max_active_lanes = u16::try_from(settings.max_active_lanes)
+        .change_context(ReconEngineError::InternalServerError)?;
+    let lanes_waiting = u64::try_from(activity.lanes_waiting)
         .change_context(ReconEngineError::InternalServerError)?;
 
     Ok(ApplicationResponse::json(ProcessorStatusResponse {
@@ -119,10 +126,23 @@ pub async fn get_processor_status(
         discovery_interval_ms: whole_millis(settings.discovery_interval)?,
         min_discovery_gap_ms: whole_millis(settings.min_discovery_gap)?,
         lane_turn_budget_ms: whole_millis(settings.lane_turn_budget)?,
+        activity: ProcessorActivityResponse {
+            lanes_being_worked: activity
+                .lanes_being_worked
+                .iter()
+                .map(lane_to_api_response)
+                .collect(),
+            lanes_waiting,
+            last_discovery_at: activity.last_discovery_at,
+        },
     }))
 }
 
-pub async fn recon_processor_v2(state: AppState, mut switches: ProcessorSwitches) {
+pub async fn recon_processor_v2(
+    state: AppState,
+    mut switches: ProcessorSwitches,
+    activity: watch::Sender<ReconProcessorActivity>,
+) {
     logging::info!("Recon processor task started");
 
     loop {
@@ -142,9 +162,13 @@ pub async fn recon_processor_v2(state: AppState, mut switches: ProcessorSwitches
             }
             ReconProcessingMode::Lanes => {
                 logging::info!("Recon processor is running in lanes mode");
-                LaneScheduler::new(StagingEntryLaneWork::new(state.clone()), switches.clone())
-                    .run_while_lanes_are_enabled()
-                    .await;
+                LaneScheduler::new(
+                    StagingEntryLaneWork::new(state.clone()),
+                    switches.clone(),
+                    activity.clone(),
+                )
+                .run_while_lanes_are_enabled()
+                .await;
             }
         }
     }

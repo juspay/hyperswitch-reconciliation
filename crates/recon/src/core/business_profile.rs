@@ -199,7 +199,7 @@ pub async fn get_recon_status(
     state: AppState,
     auth_context: AuthContext,
 ) -> BusinessProfileResult<ReconStatusResponse> {
-    let processor_status = state.recon_processor_settings.borrow().status;
+    let processor_status = state.recon_processor.settings.borrow().status;
 
     let count = state
         .store

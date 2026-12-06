@@ -4,7 +4,10 @@
 use std::time::Duration;
 
 use common_enums::{ReconProcessingMode, ReconProcessorStatus};
+use time::PrimitiveDateTime;
 use tokio::sync::watch;
+
+use crate::domain::recon_engine::lanes::Lane;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReconProcessorSettings {
@@ -45,6 +48,22 @@ impl ReconProcessorSettings {
     pub fn note_rule_change(&mut self) {
         self.rule_change_count = self.rule_change_count.wrapping_add(1);
     }
+}
+
+/// What the lane scheduler is doing, as of its last step. Empty in global mode.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReconProcessorActivity {
+    pub lanes_being_worked: Vec<Lane>,
+    pub lanes_waiting: usize,
+    pub last_discovery_at: Option<PrimitiveDateTime>,
+}
+
+/// How the rest of the application reaches the background processor: it writes the
+/// settings and reads the activity.
+#[derive(Clone)]
+pub struct ReconProcessorHandle {
+    pub settings: watch::Sender<ReconProcessorSettings>,
+    pub activity: watch::Receiver<ReconProcessorActivity>,
 }
 
 /// The processor's view of its settings, which change while it runs.

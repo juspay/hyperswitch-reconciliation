@@ -1,7 +1,8 @@
 use std::num::{NonZeroU16, NonZeroU32};
 
-use common_enums::{ReconProcessingMode, ReconProcessorStatus};
+use common_enums::{ReconProcessingMode, ReconProcessorStatus, StagingEntryProcessingMode};
 use serde::{Deserialize, Serialize};
+use time::PrimitiveDateTime;
 use utoipa::ToSchema;
 
 use crate::transaction::GetTransactionResponse;
@@ -22,6 +23,29 @@ pub struct ProcessorStatusResponse {
     pub discovery_interval_ms: u64,
     pub min_discovery_gap_ms: u64,
     pub lane_turn_budget_ms: u64,
+    pub activity: ProcessorActivityResponse,
+}
+
+/// What the processor is doing in `lanes` mode, as of its last step. Empty in `global` mode.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ProcessorActivityResponse {
+    pub lanes_being_worked: Vec<ProcessorLaneResponse>,
+    pub lanes_waiting: u64,
+    #[schema(value_type = Option<String>, example = "2024-01-01T00:00:00Z")]
+    #[serde(with = "common_utils::custom_serde::iso8601::option")]
+    pub last_discovery_at: Option<PrimitiveDateTime>,
+}
+
+/// A lane: the accounts whose pending entries are processed one at a time.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ProcessorLaneResponse {
+    pub keys: Vec<ProcessorLaneKeyResponse>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ProcessorLaneKeyResponse {
+    pub account_id: String,
+    pub processing_mode: StagingEntryProcessingMode,
 }
 
 /// Only the fields that are present are changed. All of them are held in memory and

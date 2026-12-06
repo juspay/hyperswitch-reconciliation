@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use common_utils::date_time;
 use recon_env::logging;
+use time::PrimitiveDateTime;
 use tokio::{
     sync::watch,
     task::{self, JoinError, JoinSet},
@@ -17,31 +19,39 @@ use crate::domain::recon_engine::{
     lane_queue::{LaneQueue, LaneTurnOutcome},
     lane_work::{InputOutcome, StagingEntryLaneWork},
     lanes::Lane,
-    processor_settings::ProcessorSwitches,
+    processor_settings::{ProcessorSwitches, ReconProcessorActivity},
 };
 
 pub struct LaneScheduler {
     work: StagingEntryLaneWork,
     switches: ProcessorSwitches,
+    activity: watch::Sender<ReconProcessorActivity>,
     queue: LaneQueue,
     current_lanes: watch::Sender<BTreeSet<Lane>>,
     turns: JoinSet<LaneTurnOutcome>,
     lane_of_each_turn: HashMap<task::Id, Lane>,
     last_discovery_at: Option<Instant>,
+    last_discovery_time: Option<PrimitiveDateTime>,
     rule_change_count_at_last_discovery: u64,
     switches_closed: bool,
 }
 
 impl LaneScheduler {
-    pub fn new(work: StagingEntryLaneWork, switches: ProcessorSwitches) -> Self {
+    pub fn new(
+        work: StagingEntryLaneWork,
+        switches: ProcessorSwitches,
+        activity: watch::Sender<ReconProcessorActivity>,
+    ) -> Self {
         Self {
             work,
             switches,
+            activity,
             queue: LaneQueue::default(),
             current_lanes: watch::Sender::new(BTreeSet::new()),
             turns: JoinSet::new(),
             lane_of_each_turn: HashMap::new(),
             last_discovery_at: None,
+            last_discovery_time: None,
             rule_change_count_at_last_discovery: 0,
             switches_closed: false,
         }
@@ -52,9 +62,20 @@ impl LaneScheduler {
         while self.switches.lanes_are_enabled() && !self.switches_closed {
             self.discover_lanes_if_due().await;
             self.start_turns_for_waiting_lanes();
+            self.publish_activity();
             self.wait_until_something_changes().await;
         }
         self.let_started_turns_finish().await;
+        self.activity
+            .send_replace(ReconProcessorActivity::default());
+    }
+
+    fn publish_activity(&self) {
+        self.activity.send_replace(ReconProcessorActivity {
+            lanes_being_worked: self.queue.lanes_taking_a_turn().to_vec(),
+            lanes_waiting: self.queue.waiting_count(),
+            last_discovery_at: self.last_discovery_time,
+        });
     }
 
     async fn discover_lanes_if_due(&mut self) {
@@ -62,6 +83,7 @@ impl LaneScheduler {
             return;
         }
         self.last_discovery_at = Some(Instant::now());
+        self.last_discovery_time = Some(date_time::now());
         self.rule_change_count_at_last_discovery = self.switches.current().rule_change_count;
 
         match self.work.lanes_with_pending_inputs().await {

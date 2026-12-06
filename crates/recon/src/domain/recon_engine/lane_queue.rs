@@ -56,6 +56,14 @@ impl LaneQueue {
         &self.current_lanes
     }
 
+    pub fn lanes_taking_a_turn(&self) -> &[Lane] {
+        &self.lanes_taking_a_turn
+    }
+
+    pub fn waiting_count(&self) -> usize {
+        self.lanes_waiting_for_a_turn.len()
+    }
+
     /// The lane that has waited longest, if a slot is free for it.
     pub fn start_next_turn(&mut self, max_active_lanes: usize) -> Option<Lane> {
         if self.lanes_taking_a_turn.len() >= max_active_lanes {

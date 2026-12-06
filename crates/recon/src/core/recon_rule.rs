@@ -141,7 +141,8 @@ pub async fn update_recon_rule(
     };
 
     state
-        .recon_processor_settings
+        .recon_processor
+        .settings
         .send_modify(|settings| settings.note_rule_change());
 
     Ok(ApplicationResponse::json(updated_rule.to_api_response_v2()))
@@ -196,7 +197,8 @@ pub async fn create_recon_rule_v2(
         .change_context(ReconRuleError::InternalServerError)?;
 
     state
-        .recon_processor_settings
+        .recon_processor
+        .settings
         .send_modify(|settings| settings.note_rule_change());
 
     Ok(ApplicationResponse::json_created(

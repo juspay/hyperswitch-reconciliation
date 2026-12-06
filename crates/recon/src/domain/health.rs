@@ -31,7 +31,7 @@ pub async fn check(state: &AppState, component: HealthComponent) -> ComponentHea
             // so zero means it died.
             // An admin-stopped processor is still healthy; its run state is on the status API.
             HealthComponent::ReconProcessor => {
-                if state.recon_processor_settings.receiver_count() > 0 {
+                if state.recon_processor.settings.receiver_count() > 0 {
                     Ok(())
                 } else {
                     Err(Report::new(HealthCheckError::ProcessorNotAlive))

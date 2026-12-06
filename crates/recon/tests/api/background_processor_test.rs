@@ -15,7 +15,7 @@ use crate::{
     api::{
         account_test::create_test_account,
         lane_plan_test::single_single_rule,
-        recon_processor_test::{create_pending_staging_entry, update_processor},
+        recon_processor_test::{create_pending_staging_entry, processor_status, update_processor},
     },
     common::{TestApp, TestClient},
 };
@@ -275,6 +275,52 @@ async fn a_rule_created_while_lanes_run_does_not_strand_any_entry() {
 
     test.wait_until("every entry is processed", || async {
         !test.anything_is_pending().await
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn processor_status_shows_the_lanes_being_worked() {
+    let app = TestApp::new().await;
+    let test = ProcessorTest::start_with_nothing_pending(&app, "lanes-activity").await;
+    let busy_account = test.create_account("activity-busy").await;
+    test.create_pending_entries(&busy_account, 40).await;
+
+    test.set_processor(json!({
+        "status": "running",
+        "processing_mode": "lanes",
+        "max_active_lanes": 1,
+    }))
+    .await;
+    test.wait_until("the status shows a lane being worked", || async {
+        !processor_status(&test.client)
+            .await
+            .activity
+            .lanes_being_worked
+            .is_empty()
+    })
+    .await;
+
+    let activity = processor_status(&test.client).await.activity;
+    if let Some(lane_being_worked) = activity.lanes_being_worked.first() {
+        assert!(lane_being_worked
+            .keys
+            .iter()
+            .any(|key| key.account_id == busy_account));
+    }
+    assert!(activity.last_discovery_at.is_some());
+
+    test.wait_until("every entry is processed", || async {
+        !test.anything_is_pending().await
+    })
+    .await;
+    test.set_processor(json!({ "status": "stopped" })).await;
+    test.wait_until("the status shows no lane being worked", || async {
+        processor_status(&test.client)
+            .await
+            .activity
+            .lanes_being_worked
+            .is_empty()
     })
     .await;
 }

@@ -22,7 +22,7 @@ use crate::{
 
 const PROCESSOR_STATUS_PATH: &str = "/recon_engine/processor/status";
 
-async fn processor_status(client: &TestClient) -> ProcessorStatusResponse {
+pub async fn processor_status(client: &TestClient) -> ProcessorStatusResponse {
     let response = client
         .get(PROCESSOR_STATUS_PATH)
         .with_admin_key()
@@ -79,6 +79,9 @@ async fn processor_starts_stopped_in_global_mode_with_one_lane() {
     assert_eq!(status.discovery_interval_ms, 5000);
     assert_eq!(status.min_discovery_gap_ms, 1000);
     assert_eq!(status.lane_turn_budget_ms, 5000);
+    assert!(status.activity.lanes_being_worked.is_empty());
+    assert_eq!(status.activity.lanes_waiting, 0);
+    assert_eq!(status.activity.last_discovery_at, None);
 }
 
 #[tokio::test]

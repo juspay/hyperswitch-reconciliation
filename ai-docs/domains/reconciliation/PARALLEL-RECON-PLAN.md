@@ -188,6 +188,8 @@ One in-memory settings value (`recon_engine::processor_settings`), reset to its 
 | `min_discovery_gap_ms` | `1000` | `lanes` mode: shortest pause between discoveries when a slot is free and nothing waits. |
 | `lane_turn_budget_ms` | `5000` | `lanes` mode: how long a lane works before giving a waiting lane its slot. |
 
+The same `GET` also returns `activity`: the lanes being worked (each as its account and processing mode pairs), how many lanes are waiting, and when the last discovery ran. It is a snapshot the scheduler publishes after each of its steps, empty in `global` mode, and covers this process only. The application reaches the processor through one `recon_processor` handle on the application state: it writes the settings and reads the activity.
+
 Switching back to `global`, stopping, or lowering the limit never interrupts an input: turns in progress finish their current input and nothing new is started. Timings are settings, not config, so they can be tuned live and tests set them small in the same request that starts the processor.
 
 ### Queries and indexes
@@ -230,10 +232,10 @@ The lane code needs no change when the rule update path is fixed to re-sync `rec
 
 ### Stage 4 verification (2026-12-07)
 
-- `just test --workspace --test-threads 4 --no-fail-fast`: **1264 passed, 0 failed**.
+- `just test --workspace --test-threads 4 --no-fail-fast`: **1265 passed, 0 failed**.
   - 11 `lane_queue` tests as plain function calls: turn order, the limit, lowering the limit, requeue at the back, forgetting an empty lane, no double queueing, waiting lanes keeping their place, a waiting lane that is no longer discovered, a waiting lane replaced by its new shape, a lane dropped after a rule change during its turn, the free-slot condition.
   - 12 `lanes` and 2 `lane_work` unit tests, 2 lane plan database tests, 6 database tests for the status endpoint and the two queries.
-  - 5 `background_processor_test` tests that run the real processor against the test database: lanes mode processes accounts with and without a rule, stopping leaves the rest pending until restarted, switching to global mid-run loses no entry, a lane over its turn budget lets a waiting lane in, a rule created mid-run strands no entry.
+  - 6 `background_processor_test` tests that run the real processor against the test database: lanes mode processes accounts with and without a rule, stopping leaves the rest pending until restarted, switching to global mid-run loses no entry, a lane over its turn budget lets a waiting lane in, a rule created mid-run strands no entry, the status endpoint shows the lane being worked.
 - `EXPLAIN` on both lane queries shows an index scan on `idx_staging_entry_pending_lane`.
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets`, `git diff --check`: clean.
 
