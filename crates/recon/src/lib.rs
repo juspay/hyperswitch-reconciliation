@@ -4,11 +4,10 @@ use actix_web::{
     middleware::ErrorHandlers,
     web, App,
 };
-use async_bb8_diesel::ConnectionManager;
-use bb8::Pool;
 use common_enums::{LinkingProcessorStatus, ReconProcessorStatus};
-use diesel::PgConnection;
-use external_services::{faas::FaasHandler, file_storage::FileStorageHandler};
+use external_services::{
+    faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
+};
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
 use routes::AppState;
@@ -18,9 +17,7 @@ use tracing_actix_web::TracingLogger;
 pub mod config;
 pub mod core;
 pub mod domain;
-pub mod env;
 pub mod errors;
-pub mod middleware;
 pub mod openapi;
 pub mod routes;
 pub mod secrets_transformers;
@@ -41,7 +38,7 @@ pub fn make_app(
 > {
     let mut app = App::new()
         .app_data(web::Data::new(state.clone()))
-        .wrap(middleware::RequestId)
+        .wrap(recon_env::request_id::RequestId)
         .wrap(TracingLogger::default())
         .wrap(ErrorHandlers::new().handler(
             StatusCode::METHOD_NOT_ALLOWED,
@@ -66,6 +63,7 @@ pub fn make_app(
     app = app.service(routes::app::Transformation::server(state.clone()));
     app = app.service(routes::app::Report::server(state.clone()));
     app = app.service(routes::app::MetadataSchema::server(state.clone()));
+    app = app.service(routes::app::ApiKey::server(state.clone()));
     app = app.service(routes::app::SearchGroup::server(state.clone()));
     app = app.service(routes::app::SearchEntryKey::server(state.clone()));
     app = app.service(routes::app::SearchExpectation::server(state.clone()));
@@ -88,37 +86,47 @@ pub async fn initialize_server(
         .secrets_management
         .get_secret_management_client()
         .await
-        .map_err(|e| format!("Failed to create secret management client: {e}"))?;
+        .map_err(|e| format!("Failed to create secret management client: {e:?}"))?;
 
     // Transform secrets to raw state
     let config =
         secrets_transformers::fetch_raw_secrets(secured_config, &*secret_management_client)
             .await
-            .map_err(|e| format!("Failed to decrypt secrets: {e}"))?;
+            .map_err(|e| format!("Failed to decrypt secrets: {e:?}"))?;
 
-    // Create connection pool
-    let manager =
-        ConnectionManager::<PgConnection>::new(config.database.get_inner().get_database_url());
-    let pool = Pool::builder()
-        .build(manager)
+    // Format is checked here, not in `Config::validate`: that runs before decryption (ciphertext under KMS).
+    let api_key_hash_key = config
+        .api_keys
+        .get_inner()
+        .get_hash_key()
+        .map_err(|e| format!("Invalid api_keys.hash_key: {e:?}"))?;
+
+    // Create database store
+    let store = storage_impl::Store::new(&config.database.get_inner().clone().into())
         .await
-        .map_err(|e| format!("Failed to create connection pool: {e}"))?;
+        .map_err(|e| format!("Failed to create database store: {e:?}"))?;
 
     // Create file storage handler
     let file_storage = FileStorageHandler::from_config(&config.file_storage)
         .await
-        .map_err(|e| format!("Failed to create file storage client: {e}"))?;
+        .map_err(|e| format!("Failed to create file storage client: {e:?}"))?;
 
     // Create FaaS client for report generation
     let faas = FaasHandler::from_config(&config.faas)
         .await
-        .map_err(|e| format!("Failed to create FaaS client: {e}"))?;
+        .map_err(|e| format!("Failed to create FaaS client: {e:?}"))?;
+
+    // Create scheduler client
+    let scheduler = SchedulerHandler::from_config(config.scheduler.get_inner())
+        .map_err(|e| format!("Failed to create scheduler client: {e:?}"))?;
 
     // Create SFTP file storage handler for ingestion
     let sftp_file_storage =
         FileStorageHandler::from_config(&config.ingestion_service.sftp_file_storage)
             .await
-            .map_err(|e| format!("Failed to create SFTP file storage client for ingestion: {e}"))?;
+            .map_err(|e| {
+                format!("Failed to create SFTP file storage client for ingestion: {e:?}")
+            })?;
 
     let ingestion = routes::IngestionState {
         config: config.ingestion_service.clone(),
@@ -135,7 +143,7 @@ pub async fn initialize_server(
         .await
         .map_err(|e| {
             format!(
-                "Failed to initialize application encryption client. Please verify your encryption configuration. Error: {e}"
+                "Failed to initialize application encryption client. Please verify your encryption configuration. Error: {e:?}"
             )
         })?;
 
@@ -144,15 +152,17 @@ pub async fn initialize_server(
 
     // Create app state
     let state = AppState {
-        store: storage_impl::Store { master_pool: pool },
+        store,
         config: config.clone(),
         file_storage,
         faas,
+        scheduler,
         ingestion,
         recon_processor_status: sx,
         linking_processor_status: linking_sx,
         encryption_client,
         user_client,
+        api_key_hash_key,
     };
 
     tokio::spawn(core::recon_engine::recon_processor_v2(state.clone(), rx));
@@ -165,8 +175,8 @@ pub async fn initialize_server(
     let listener = std::net::TcpListener::bind((config.server.host.as_str(), config.server.port))
         .map_err(|e| {
         format!(
-            "Failed to bind to {}:{} - {}",
-            config.server.host, config.server.port, e
+            "Failed to bind to {}:{} - {e:?}",
+            config.server.host, config.server.port
         )
     })?;
 

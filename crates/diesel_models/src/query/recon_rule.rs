@@ -1,23 +1,24 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
-use common_utils::logging;
 use diesel::{debug_query, pg::Pg, prelude::*};
 use error_stack::ResultExt;
+use recon_env::logging;
 
 use crate::{
+    connection::{ReadConnection, WriteConnection},
     errors::DatabaseError,
     query::generics,
     recon_rule::{ReconRule, ReconRuleNew, ReconRuleUpdateInternal},
     schema::recon_rule::{self, dsl},
-    PgPooledConn, StorageResult,
+    StorageResult,
 };
 
 impl ReconRule {
-    pub async fn find_by_rule_id(conn: &PgPooledConn, rule_id: &str) -> StorageResult<Self> {
+    pub async fn find_by_rule_id(conn: &impl ReadConnection, rule_id: &str) -> StorageResult<Self> {
         generics::generic_find_by_id::<recon_rule::table, _, _>(conn, rule_id.to_owned()).await
     }
 
     pub async fn find_by_profile_id_and_rule_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         rule_id: &str,
     ) -> StorageResult<Self> {
@@ -27,7 +28,7 @@ impl ReconRule {
 
         generics::generic_find_one::<recon_rule::table, _, _>(conn, predicate)
             .await
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while finding recon rule by profile_id: {profile_id} and rule_id: {rule_id}"
                 )
@@ -35,7 +36,7 @@ impl ReconRule {
     }
 
     pub async fn list_by_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         is_active: Option<bool>,
     ) -> StorageResult<Vec<Self>> {
@@ -52,18 +53,16 @@ impl ReconRule {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<recon_rule::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(|| {
-            format!("Error while listing recon rules for profile_id: {profile_id}")
-        })
+        .attach_with(|| format!("Error while listing recon rules for profile_id: {profile_id}"))
     }
 
     pub async fn list_by_rule_ids(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         rule_ids: Vec<String>,
     ) -> StorageResult<Vec<Self>> {
@@ -74,12 +73,12 @@ impl ReconRule {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<recon_rule::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error while fetching recon rules for profile_id: {profile_id} and rule_ids: {rule_ids:?}"
             )
@@ -87,7 +86,7 @@ impl ReconRule {
     }
 
     pub async fn update_by_rule_id(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         rule_id: &str,
         recon_rule_update: ReconRuleUpdateInternal,
     ) -> StorageResult<Self> {
@@ -97,14 +96,12 @@ impl ReconRule {
             recon_rule_update,
         )
         .await
-        .attach_printable_lazy(|| {
-            format!("Error while updating recon rule with rule_id: {rule_id}")
-        })
+        .attach_with(|| format!("Error while updating recon rule with rule_id: {rule_id}"))
     }
 }
 
 impl ReconRuleNew {
-    pub async fn insert(self, conn: &PgPooledConn) -> StorageResult<ReconRule> {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<ReconRule> {
         generics::generic_insert(conn, self).await
     }
 }

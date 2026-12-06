@@ -1,3 +1,4 @@
+use diesel_models::connection::WriteConnection;
 use std::collections::HashSet;
 
 use api_models::{
@@ -10,7 +11,6 @@ use api_models::{
     transformation::ApiTransformationConfigData,
     user::User,
 };
-use async_bb8_diesel::AsyncConnection;
 use common_types::{
     amount::{AmountResponse, AmountType},
     metadata_schema::{ExposedKeysProvider, ProcessingModeProvider},
@@ -19,7 +19,7 @@ use common_types::{
         StagingEntryDataV2, StagingEntryListFiltersV2, VoidData, VoidDataV1,
     },
 };
-use common_utils::{auth::AuthContext, errors::ErrorSwitchFrom, logging};
+use common_utils::{auth::AuthContext, errors::ErrorSwitchFrom};
 use diesel_models::{
     errors::DatabaseError,
     staging_entry::{
@@ -27,14 +27,15 @@ use diesel_models::{
         StagingEntryNew, StagingEntryUpdate, StagingEntryVersionUpdate,
     },
 };
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
 use external_services::user::interfaces::UserInterface;
 use futures::future;
 use masking::ExposeInterface;
 use recon_domain_models::{behaviour::ReverseConversion, staging_entry::DomainStagingEntry};
+use recon_env::logging;
 use storage_impl::{
-    account::AccountInterface, metadata_schema::MetadataSchemaInterface,
-    transformation::TransformationConfigInterface,
+    account::AccountReadInterface, metadata_schema::MetadataSchemaReadInterface,
+    transformation::TransformationConfigReadInterface,
 };
 
 use crate::{
@@ -108,11 +109,11 @@ pub async fn create_staging_entry(
         })?;
 
     if transformation_config.account_id != request.account_id {
-        return Err(report!(
+        return Err(error_stack::Report::new(
             StagingEntryError::TransformationConfigAccountMismatch {
                 transformation_id: request.transformation_id,
-                account_id: request.account_id
-            }
+                account_id: request.account_id,
+            },
         ));
     }
 
@@ -155,7 +156,7 @@ pub async fn create_staging_entry(
         request.transformation_id,
         request.transformation_history_id,
         request.order_id,
-        Some(auth_context.user_id),
+        auth_context.user_id,
         exposed_metadata,
         searchable_metadata,
     );
@@ -189,8 +190,7 @@ pub async fn create_staging_entry(
             domain_staging_entry.currency,
         )
         .change_context(StagingEntryError::InternalServerError)?,
-        status: domain_staging_entry.status.to_api_response().coarse(),
-        detailed_status: domain_staging_entry.status.to_api_response(),
+        status: domain_staging_entry.status.to_api_response(),
         processing_mode: domain_staging_entry.processing_mode,
         effective_at: domain_staging_entry.effective_at,
         metadata: domain_staging_entry.metadata,
@@ -206,9 +206,6 @@ pub async fn create_staging_entry(
         version: domain_staging_entry.version,
         discarded_at: domain_staging_entry.discarded_at,
         discarded_status: domain_staging_entry
-            .discarded_status
-            .map(|status| status.to_api_response().coarse()),
-        detailed_discarded_status: domain_staging_entry
             .discarded_status
             .map(DomainStagingEntryStatus::to_api_response),
         discarded_data: domain_staging_entry
@@ -279,8 +276,7 @@ pub async fn get_staging_entry_by_id(
             domain_staging_entry.currency,
         )
         .change_context(StagingEntryError::InternalServerError)?,
-        status: domain_staging_entry.status.to_api_response().coarse(),
-        detailed_status: domain_staging_entry.status.to_api_response(),
+        status: domain_staging_entry.status.to_api_response(),
         processing_mode: domain_staging_entry.processing_mode,
         effective_at: domain_staging_entry.effective_at,
         metadata: domain_staging_entry.metadata,
@@ -296,9 +292,6 @@ pub async fn get_staging_entry_by_id(
         version: domain_staging_entry.version,
         discarded_at: domain_staging_entry.discarded_at,
         discarded_status: domain_staging_entry
-            .discarded_status
-            .map(|status| status.to_api_response().coarse()),
-        detailed_discarded_status: domain_staging_entry
             .discarded_status
             .map(DomainStagingEntryStatus::to_api_response),
         discarded_data: domain_staging_entry
@@ -435,8 +428,7 @@ pub(super) async fn staging_entry_views_to_response(
                         domain_staging_entry.currency,
                     )
                     .change_context(StagingEntryError::InternalServerError)?,
-                    status: domain_staging_entry.status.to_api_response().coarse(),
-                    detailed_status: domain_staging_entry.status.to_api_response(),
+                    status: domain_staging_entry.status.to_api_response(),
                     processing_mode: domain_staging_entry.processing_mode,
                     effective_at: domain_staging_entry.effective_at,
                     metadata: domain_staging_entry.metadata,
@@ -452,9 +444,6 @@ pub(super) async fn staging_entry_views_to_response(
                     version: domain_staging_entry.version,
                     discarded_at: domain_staging_entry.discarded_at,
                     discarded_status: domain_staging_entry
-                        .discarded_status
-                        .map(|status| status.to_api_response().coarse()),
-                    detailed_discarded_status: domain_staging_entry
                         .discarded_status
                         .map(DomainStagingEntryStatus::to_api_response),
                     discarded_data: domain_staging_entry
@@ -496,7 +485,7 @@ pub async fn void_staging_entry(
         &state,
         existing_staging_entry.clone(),
         request.reason,
-        Some(auth_context.user_id),
+        auth_context.user_id,
     )
     .await?
     .ok_or(StagingEntryError::StagingEntryNotVoidable {
@@ -550,8 +539,7 @@ pub async fn void_staging_entry(
             domain_staging_entry.currency,
         )
         .change_context(StagingEntryError::InternalServerError)?,
-        status: domain_staging_entry.status.to_api_response().coarse(),
-        detailed_status: domain_staging_entry.status.to_api_response(),
+        status: domain_staging_entry.status.to_api_response(),
         processing_mode: domain_staging_entry.processing_mode,
         effective_at: domain_staging_entry.effective_at,
         metadata: domain_staging_entry.metadata,
@@ -567,9 +555,6 @@ pub async fn void_staging_entry(
         version: domain_staging_entry.version,
         discarded_at: domain_staging_entry.discarded_at,
         discarded_status: domain_staging_entry
-            .discarded_status
-            .map(|status| status.to_api_response().coarse()),
-        detailed_discarded_status: domain_staging_entry
             .discarded_status
             .map(DomainStagingEntryStatus::to_api_response),
         discarded_data: domain_staging_entry
@@ -596,12 +581,12 @@ pub async fn void_staging_entry_core(
     // Execute versioning logic atomically
     let conn = state
         .store
-        .get_connection()
+        .write_conn()
         .await
         .change_context(StagingEntryError::InternalServerError)?;
 
     let void_staging_entry = conn
-        .transaction_async(|conn| async move {
+        .transaction(|conn| async move {
             // Step 1: Archive the existing staging entry
             let archive_update = StagingEntryUpdate::DiscardUpdate {
                 original_data: existing_staging_entry.data.clone(),
@@ -735,12 +720,12 @@ pub async fn update_staging_entry(
     // 9. Atomic Transaction: Archive old + Create new version
     let conn = state
         .store
-        .get_connection()
+        .write_conn()
         .await
         .change_context(StagingEntryError::InternalServerError)?;
 
     let updated_staging_entry = conn
-        .transaction_async(|txn_conn| async move {
+        .transaction(|txn_conn| async move {
             // Archive current version
             let archive_update = StagingEntryUpdate::DiscardUpdate {
                 original_data: existing_staging_entry.data.clone(),
@@ -773,7 +758,7 @@ pub async fn update_staging_entry(
             let new_staging_entry = StagingEntryNew::new_updated(
                 existing_staging_entry,
                 fields_update,
-                Some(auth_context.user_id),
+                auth_context.user_id,
             );
             let updated_staging_entry = new_staging_entry.insert(&txn_conn).await.map_err(|e| {
                 logging::error!("Failed to insert updated staging entry: {:?}", e);
@@ -808,8 +793,7 @@ pub async fn update_staging_entry(
             domain_staging_entry.currency,
         )
         .change_context(StagingEntryError::InternalServerError)?,
-        status: domain_staging_entry.status.to_api_response().coarse(),
-        detailed_status: domain_staging_entry.status.to_api_response(),
+        status: domain_staging_entry.status.to_api_response(),
         processing_mode: domain_staging_entry.processing_mode,
         effective_at: domain_staging_entry.effective_at,
         metadata: domain_staging_entry.metadata,
@@ -825,9 +809,6 @@ pub async fn update_staging_entry(
         version: domain_staging_entry.version,
         discarded_at: domain_staging_entry.discarded_at,
         discarded_status: domain_staging_entry
-            .discarded_status
-            .map(|status| status.to_api_response().coarse()),
-        detailed_discarded_status: domain_staging_entry
             .discarded_status
             .map(DomainStagingEntryStatus::to_api_response),
         discarded_data: domain_staging_entry
@@ -914,7 +895,7 @@ pub async fn create_staging_entry_with_validation(
         request.transformation_id,
         request.transformation_history_id,
         validated_entry.row_data.order_id,
-        Some(auth_context.user_id),
+        auth_context.user_id,
         validated_entry.row_data.exposed_metadata,
         validated_entry.row_data.searchable_metadata,
     );
@@ -957,8 +938,7 @@ pub async fn create_staging_entry_with_validation(
             domain_staging_entry.currency,
         )
         .change_context(StagingEntryError::InternalServerError)?,
-        status: domain_staging_entry.status.to_api_response().coarse(),
-        detailed_status: domain_staging_entry.status.to_api_response(),
+        status: domain_staging_entry.status.to_api_response(),
         processing_mode: domain_staging_entry.processing_mode,
         effective_at: domain_staging_entry.effective_at,
         metadata: domain_staging_entry.metadata,
@@ -974,9 +954,6 @@ pub async fn create_staging_entry_with_validation(
         version: domain_staging_entry.version,
         discarded_at: domain_staging_entry.discarded_at,
         discarded_status: domain_staging_entry
-            .discarded_status
-            .map(|status| status.to_api_response().coarse()),
-        detailed_discarded_status: domain_staging_entry
             .discarded_status
             .map(DomainStagingEntryStatus::to_api_response),
         discarded_data: domain_staging_entry

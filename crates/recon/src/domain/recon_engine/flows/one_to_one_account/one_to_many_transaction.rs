@@ -1,6 +1,5 @@
 use std::slice;
 
-use async_bb8_diesel::AsyncConnection;
 use common_enums::{BalanceDirection, EntryStatus};
 use common_types::{
     entry::{
@@ -17,9 +16,10 @@ use common_types::{
     },
     units::MinorUnit,
 };
-use common_utils::{date_time, id_type::MerchantId, logging};
+use common_utils::{date_time, id_type::MerchantId};
 use diesel_models::{
     account::Account,
+    connection::WriteConnection,
     entry::EntryNew,
     errors::DatabaseError,
     metadata_schema::MetadataSchema,
@@ -32,7 +32,7 @@ use diesel_models::{
     },
     transaction::{Transaction, TransactionNew},
 };
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
 use futures::future;
 use masking::ExposeInterface;
 use recon_domain_models::{
@@ -50,9 +50,12 @@ use recon_domain_models::{
     staging_entry::DomainStagingEntry,
     transaction::{DomainTransaction, TransactionUpdateData},
 };
+use recon_env::logging;
 use storage_impl::{
-    account::AccountInterface, entry::EntryInterface, search_expectation::SearchCriteria,
-    transaction::TransactionInterface,
+    account::AccountReadInterface,
+    entry::EntryReadInterface,
+    search_expectation::SearchCriteria,
+    transaction::{TransactionReadInterface, TransactionWriteInterface},
 };
 
 use crate::{
@@ -514,17 +517,17 @@ impl ReconEngine for OneToOneSingleManyV1 {
         let conn =
             state
                 .store
-                .get_connection()
+                .write_conn()
                 .await
                 .change_context(ProcessingError::InternalError(
                     "Failed to get database connection".to_string(),
                 ))?;
 
-        conn.transaction_async(|conn| async move {
+        conn.transaction(|txn| async move {
             let mut balances = AccountBalanceAccumulator::new();
 
             StagingEntry::update_by_id(
-                &conn,
+                &txn,
                 &context.staging_entry_archive.0.id,
                 context.staging_entry_archive.1,
             )
@@ -537,7 +540,7 @@ impl ReconEngine for OneToOneSingleManyV1 {
             // Insert the processed staging entry
             context
                 .processed_staging_entry
-                .insert(&conn)
+                .insert(&txn)
                 .await
                 .map_err(|e| {
                     logging::error!("Failed to insert processed staging entry: {:?}", e);
@@ -546,7 +549,7 @@ impl ReconEngine for OneToOneSingleManyV1 {
 
             context
                 .new_search_duplicate
-                .insert(&conn)
+                .insert(&txn)
                 .await
                 .map_err(|e| {
                     logging::error!(
@@ -556,14 +559,14 @@ impl ReconEngine for OneToOneSingleManyV1 {
                     *e.current_context()
                 })?;
 
-            EntryNew::batch_insert_chunked_deferred(&conn, context.new_entries, &mut balances)
+            EntryNew::batch_insert_chunked_deferred(&txn, context.new_entries, &mut balances)
                 .await
                 .map_err(|e| {
                     logging::error!("Failed to batch insert entries: {:?}", e);
                     *e.current_context()
                 })?;
 
-            SearchEntryKeyNew::batch_insert(context.new_search_entry_keys, &conn)
+            SearchEntryKeyNew::batch_insert(context.new_search_entry_keys, &txn)
                 .await
                 .map_err(|e| {
                     logging::error!("Failed to batch insert searchable metadata: {:?}", e);
@@ -571,18 +574,18 @@ impl ReconEngine for OneToOneSingleManyV1 {
                 })?;
 
             for expectation in context.new_search_expectations {
-                expectation.insert(&conn).await.map_err(|e| {
+                expectation.insert(&txn).await.map_err(|e| {
                     logging::error!("Failed to insert search expectation: {:?}", e);
                     *e.current_context()
                 })?;
             }
 
-            balances.flush(&conn).await.map_err(|e| {
+            balances.flush(&txn).await.map_err(|e| {
                 logging::error!("Failed to apply account balance changes: {:?}", e);
                 *e.current_context()
             })?;
 
-            let db_transaction = context.new_transaction.insert(&conn).await.map_err(|e| {
+            let db_transaction = context.new_transaction.insert(&txn).await.map_err(|e| {
                 logging::error!("Failed to insert transaction: {:?}", e);
                 *e.current_context()
             })?;
@@ -601,19 +604,19 @@ impl ReconEngine for OneToOneSingleManyV1 {
         let conn =
             state
                 .store
-                .get_connection()
+                .write_conn()
                 .await
                 .change_context(ProcessingError::InternalError(
                     "Failed to get database connection".to_string(),
                 ))?;
 
-        conn.transaction_async(|conn| async move {
+        conn.transaction(|txn| async move {
             let mut balances = AccountBalanceAccumulator::new();
 
             state
                 .store
                 .discard_transaction_with_entries_and_expectations_deferred(
-                    &conn,
+                    &txn,
                     context.transaction_archive.convert(),
                     &mut balances,
                 )
@@ -624,7 +627,7 @@ impl ReconEngine for OneToOneSingleManyV1 {
                 })?;
 
             StagingEntry::update_by_id(
-                &conn,
+                &txn,
                 &context.staging_entry_archive.0.id,
                 context.staging_entry_archive.1,
             )
@@ -637,7 +640,7 @@ impl ReconEngine for OneToOneSingleManyV1 {
             // Insert the processed staging entry
             context
                 .processed_staging_entry
-                .insert(&conn)
+                .insert(&txn)
                 .await
                 .map_err(|e| {
                     logging::error!("Failed to insert processed staging entry: {:?}", e);
@@ -646,7 +649,7 @@ impl ReconEngine for OneToOneSingleManyV1 {
 
             context
                 .new_search_duplicate
-                .insert(&conn)
+                .insert(&txn)
                 .await
                 .map_err(|e| {
                     logging::error!(
@@ -656,14 +659,14 @@ impl ReconEngine for OneToOneSingleManyV1 {
                     *e.current_context()
                 })?;
 
-            EntryNew::batch_insert_chunked_deferred(&conn, context.new_entries, &mut balances)
+            EntryNew::batch_insert_chunked_deferred(&txn, context.new_entries, &mut balances)
                 .await
                 .map_err(|e| {
                     logging::error!("Failed to batch insert entries: {:?}", e);
                     *e.current_context()
                 })?;
 
-            SearchEntryKeyNew::batch_insert(context.new_search_entry_keys, &conn)
+            SearchEntryKeyNew::batch_insert(context.new_search_entry_keys, &txn)
                 .await
                 .map_err(|e| {
                     logging::error!("Failed to batch insert searchable metadata: {:?}", e);
@@ -671,18 +674,18 @@ impl ReconEngine for OneToOneSingleManyV1 {
                 })?;
 
             for expectation in context.new_search_expectations {
-                expectation.insert(&conn).await.map_err(|e| {
+                expectation.insert(&txn).await.map_err(|e| {
                     logging::error!("Failed to insert search expectation: {:?}", e);
                     *e.current_context()
                 })?;
             }
 
-            balances.flush(&conn).await.map_err(|e| {
+            balances.flush(&txn).await.map_err(|e| {
                 logging::error!("Failed to apply account balance changes: {:?}", e);
                 *e.current_context()
             })?;
 
-            let db_transaction = context.new_transaction.insert(&conn).await.map_err(|e| {
+            let db_transaction = context.new_transaction.insert(&txn).await.map_err(|e| {
                 logging::error!("Failed to insert transaction: {:?}", e);
                 *e.current_context()
             })?;
@@ -873,10 +876,12 @@ async fn validate_entries(
             classification: EntryClassification::Good,
         }
     } else {
-        return Err(report!(ProcessingError::InternalError(format!(
-            "Currency mismatch in source entry: expected currency {}, found {}",
-            source_account.currency, source_entry.currency
-        ))));
+        return Err(error_stack::Report::new(ProcessingError::InternalError(
+            format!(
+                "Currency mismatch in source entry: expected currency {}, found {}",
+                source_account.currency, source_entry.currency
+            ),
+        )));
     };
 
     let mut has_data_mismatches = false;

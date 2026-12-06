@@ -18,8 +18,7 @@ use api_models::{
     metadata_schema::{FieldType, MetadataExposeConfig},
     search_entry_key::{SearchEntryKeyListRequest, SearchEntryKeyResponse},
     staging_entry::{
-        ApiStagingEntryCoarseStatus, GetStagingEntryResponse, NeedsManualReviewData,
-        StagingEntryData,
+        ApiStagingEntryStatus, GetStagingEntryResponse, NeedsManualReviewData, StagingEntryData,
     },
     transaction::{
         ApiTransactionStatus, DirectTransactionEntry, EntryOp, EntryOverrides,
@@ -108,10 +107,10 @@ fn entry_on_account<'a>(
 
     let entry = matching
         .next()
-        .unwrap_or_else(|| panic!("no entry on account {account_id}"));
+        .unwrap_or_else(|| panic!("no entry found for the requested account"));
     assert!(
         matching.next().is_none(),
-        "expected exactly one entry on account {account_id}"
+        "expected exactly one entry for the requested account"
     );
 
     entry
@@ -128,7 +127,7 @@ fn entry_with_amount<'a>(
         .find(|entry| {
             entry.account_id == account_id && entry.amount.value == FloatMajorUnit::new(amount)
         })
-        .unwrap_or_else(|| panic!("no entry on account {account_id} with amount {amount}"))
+        .unwrap_or_else(|| panic!("no entry found for the requested account and amount"))
 }
 
 fn plaintext_metadata(entry: &GetEntryResponse) -> serde_json::Value {
@@ -331,7 +330,7 @@ async fn link_ready_staging_entry(
 
     let response = client
         .post(&format!("/recon_engine/{}/process", created.id))
-        .with_auth(token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(response.status(), 200);
@@ -1083,7 +1082,7 @@ async fn v2_create_with_staging_entry_links_and_processes_it() {
     assert_eq!(keys[0].primary_transaction_id, reconciled.id);
 
     let processed = latest_staging_entry(&client, &token, &staging.staging_entry_id).await;
-    assert_eq!(processed.status, ApiStagingEntryCoarseStatus::Processed);
+    assert_eq!(processed.status, ApiStagingEntryStatus::Processed);
 }
 
 /// `replace_with_staging_entry` drops the named entry and adds the staging-sourced one in the same
@@ -1176,7 +1175,7 @@ async fn v2_replace_with_staging_entry_swaps_the_entry() {
     assert!(replacement.staging_entry_id.is_some());
 
     let processed = latest_staging_entry(&client, &token, &staging.staging_entry_id).await;
-    assert_eq!(processed.status, ApiStagingEntryCoarseStatus::Processed);
+    assert_eq!(processed.status, ApiStagingEntryStatus::Processed);
 }
 
 // ================================================================================================
@@ -1622,7 +1621,7 @@ async fn v2_validates_staging_entry_links() {
     .await;
     let process = client
         .post(&format!("/recon_engine/{}/process", missing_unique.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process.status(), 200);
@@ -1711,7 +1710,7 @@ async fn v2_validates_staging_entry_links() {
                 latest_staging_entry(&client, &token, &staging_entry.staging_entry_id).await;
             assert_ne!(
                 latest.status,
-                ApiStagingEntryCoarseStatus::Processed,
+                ApiStagingEntryStatus::Processed,
                 "{description}: a refused link must not consume the staging entry"
             );
         }

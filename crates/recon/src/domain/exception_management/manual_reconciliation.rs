@@ -30,8 +30,9 @@ use recon_domain_models::{
     staging_entry::DomainStagingEntry, ApplicationEncryptionInterface, EncryptionHandler,
 };
 use storage_impl::{
-    entry::EntryInterface, metadata_schema::MetadataSchemaInterface,
-    search_entry_key::SearchEntryKeyInterface, transformation::TransformationConfigInterface,
+    entry::EntryReadInterface, metadata_schema::MetadataSchemaReadInterface,
+    search_entry_key::SearchEntryKeyReadInterface,
+    transformation::TransformationConfigReadInterface,
 };
 
 use crate::{
@@ -176,7 +177,7 @@ pub async fn prepare_staging_links(
                     StagingEntryVersionUpdate::ProcessedUpdate {
                         data: StagingEntryData::V2(StagingEntryDataV2::Processed),
                     },
-                    Some(auth_context.user_id.clone()),
+                    auth_context.user_id.clone(),
                 );
                 let search_duplicate = build_search_duplicate(
                     &domain_staging_entry,

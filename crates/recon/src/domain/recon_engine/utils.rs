@@ -13,7 +13,7 @@ use common_types::{
     units::MinorUnit,
 };
 use common_utils::{crypto::EncryptableValue, id_type::MerchantId};
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
 use masking::{ExposeInterface, Secret};
 use recon_domain_models::{
     behaviour::ReverseConversion,
@@ -28,8 +28,9 @@ use recon_domain_models::{
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use storage_impl::{
-    metadata_schema::MetadataSchemaInterface, search_expectation::SearchExpectationInterface,
-    transformation::TransformationConfigInterface,
+    metadata_schema::MetadataSchemaReadInterface,
+    search_expectation::SearchExpectationReadInterface,
+    transformation::TransformationConfigReadInterface,
 };
 use time::PrimitiveDateTime;
 
@@ -66,7 +67,9 @@ pub fn extract_unique_field(
         values
             .into_iter()
             .map(|(field, value)| {
-                value.ok_or_else(|| report!(ProcessingError::MissingUniqueField(field)))
+                value.ok_or_else(|| {
+                    error_stack::Report::new(ProcessingError::MissingUniqueField(field))
+                })
             })
             .collect::<Result<Vec<_>, _>>()?,
         &separator,
@@ -116,7 +119,7 @@ pub async fn resolve_searchable_keys_by_config(
                 .get(&metadata_schema_id)
                 .cloned()
                 .ok_or_else(|| {
-                    report!(ProcessingError::InternalError(format!(
+                    error_stack::Report::new(ProcessingError::InternalError(format!(
                         "metadata schema {metadata_schema_id} not found for transformation config {config_id}"
                     )))
                 })?;
@@ -134,7 +137,7 @@ pub fn searchable_keys_for_entry<'a>(
             .get(config_id)
             .map(Vec::as_slice)
             .ok_or_else(|| {
-                report!(ProcessingError::InternalError(format!(
+                error_stack::Report::new(ProcessingError::InternalError(format!(
                     "searchable keys not resolved for transformation config {config_id}"
                 )))
             }),
@@ -538,9 +541,11 @@ impl EntryDataWithClassificationVecExt for Vec<EntryDataWithClassification> {
         let entry_count = self.len();
 
         if entry_count > MAX_ENTRIES_PER_TRANSACTION {
-            return Err(report!(ProcessingError::InternalError(format!(
+            return Err(error_stack::Report::new(ProcessingError::InternalError(
+                format!(
                 "Transaction entry count {entry_count} exceeds limit {MAX_ENTRIES_PER_TRANSACTION}"
-            ))));
+            ),
+            )));
         }
 
         Ok(())

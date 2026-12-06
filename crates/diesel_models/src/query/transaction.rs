@@ -6,6 +6,7 @@ use crate::transaction::{
     TransactionRuleView, TransactionRuleViewPage, TransactionTimeBucketRow,
 };
 use crate::{
+    connection::{ReadConnection, WriteConnection},
     errors,
     query::{date_trunc, generics},
     recon_rule::ReconRule,
@@ -16,7 +17,7 @@ use crate::{
     transaction::{
         ExpectedSourceAppendUpdateInternal, Transaction, TransactionNew, TransactionUpdateInternal,
     },
-    PgPooledConn, StorageResult,
+    StorageResult,
 };
 use async_bb8_diesel::AsyncRunQueryDsl;
 use bigdecimal::BigDecimal;
@@ -28,14 +29,14 @@ use common_types::{
     transaction::{TransactionAccountFilters, TransactionListFiltersV2, TransactionListSortField},
     units::MinorUnit,
 };
-use common_utils::logging;
 use diesel::dsl::{case_when, count, count_star, exists};
 use diesel::sql_types::{Bool, Timestamp, Varchar};
 use diesel::WindowExpressionMethods;
 use diesel::{
     debug_query, pg::Pg, prelude::*, result::Error as DieselError, BoxableExpression, IntoSql,
 };
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
+use recon_env::logging;
 use time::PrimitiveDateTime;
 
 type TransactionOverviewRowTuple = (
@@ -107,12 +108,12 @@ where
 }
 
 impl Transaction {
-    pub async fn find_by_id(conn: &PgPooledConn, id: String) -> StorageResult<Self> {
+    pub async fn find_by_id(conn: &impl ReadConnection, id: String) -> StorageResult<Self> {
         generics::generic_find_one::<transaction::table, _, _>(conn, dsl::id.eq(id)).await
     }
 
     pub async fn find_by_id_and_profile(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         id: String,
         profile_id: String,
     ) -> StorageResult<Self> {
@@ -124,7 +125,7 @@ impl Transaction {
     }
 
     pub async fn find_latest_version_by_logical_id_and_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         transaction_id: &str,
         profile_id: &str,
     ) -> StorageResult<Option<Self>> {
@@ -136,7 +137,7 @@ impl Transaction {
                 .and(dsl::discarded_at.is_null()),
         )
         .await
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error while finding latest transaction for transaction_id: {transaction_id}, profile_id: {profile_id}"
             )
@@ -144,7 +145,7 @@ impl Transaction {
     }
 
     pub async fn find_by_transaction_id_and_version(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         transaction_id: &str,
         version: i32,
     ) -> StorageResult<Self> {
@@ -158,7 +159,7 @@ impl Transaction {
     }
 
     pub async fn list_by_transaction_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         transaction_id: &str,
         limit: Option<i64>,
     ) -> StorageResult<Vec<Self>> {
@@ -174,26 +175,27 @@ impl Transaction {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         match generics::db_metrics::track_database_call::<transaction::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         {
             Ok(value) => Ok(value),
             Err(err) => match err {
-                DieselError::NotFound => {
-                    Err(report!(err)).change_context(errors::DatabaseError::NotFound)
+                DieselError::NotFound => Err(error_stack::Report::new(err))
+                    .change_context(errors::DatabaseError::NotFound),
+                _ => {
+                    Err(error_stack::Report::new(err)).change_context(errors::DatabaseError::Others)
                 }
-                _ => Err(report!(err)).change_context(errors::DatabaseError::Others),
             },
         }
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!("Error while finding transactions for transaction_id: {transaction_id}")
         })
     }
 
     pub async fn list_transactions_by_primary_ids_and_profile(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         primary_transaction_ids: &[String],
         profile_id: &str,
         limit: Option<i64>,
@@ -211,12 +213,12 @@ impl Transaction {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<transaction::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error while finding transactions for profile_id: {profile_id} and transaction_ids: {primary_transaction_ids:?}"
             )
@@ -224,7 +226,7 @@ impl Transaction {
     }
 
     pub async fn update_by_id(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         id: &str,
         transaction_update: TransactionUpdateInternal,
     ) -> StorageResult<Self> {
@@ -234,11 +236,11 @@ impl Transaction {
             transaction_update,
         )
         .await
-        .attach_printable_lazy(|| format!("Error while updating transaction for id: {id}"))
+        .attach_with(|| format!("Error while updating transaction for id: {id}"))
     }
 
     pub async fn append_expected_source_entry(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         id: &str,
         update: ExpectedSourceAppendUpdateInternal,
     ) -> StorageResult<Self> {
@@ -260,18 +262,16 @@ impl Transaction {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<transaction::table, _, _>(
-            query.get_result_async(conn),
+            query.get_result_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Update,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
-            format!("Error while appending source entry to expected transaction: {id}")
-        })
+        .attach_with(|| format!("Error while appending source entry to expected transaction: {id}"))
     }
 
     pub async fn list_with_accounts_and_entries(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         filters: TransactionAccountFilters,
         limit: Option<i64>,
@@ -349,12 +349,12 @@ impl Transaction {
                     account::all_columns,
                     recon_rule::all_columns,
                 ))
-                .get_results_async(conn),
+                .get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!("Error while listing transactions with accounts for profile_id: {profile_id}")
         })?;
 
@@ -372,7 +372,7 @@ impl Transaction {
     }
 
     pub async fn aggregate_status_counts_by_rule(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         time_range: TimeRange,
         rule_missing_threshold_map: HashMap<String, Option<PrimitiveDateTime>>,
@@ -417,12 +417,12 @@ impl Transaction {
 
         let rows: Vec<TransactionOverviewSummaryRowTuple> =
             generics::db_metrics::track_database_call::<transaction::table, _, _>(
-                query.get_results_async(conn),
+                query.get_results_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Filter,
             )
             .await
             .change_context(errors::DatabaseError::Others)
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while aggregating transaction status counts for profile_id: {profile_id}"
                 )
@@ -457,7 +457,7 @@ impl Transaction {
     }
 
     pub async fn aggregate_status_counts_by_rule_and_account(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         time_range: TimeRange,
         rule_missing_threshold_map: HashMap<String, Option<PrimitiveDateTime>>,
@@ -538,12 +538,12 @@ impl Transaction {
 
         let rows: Vec<RuleAccountTransactionOverviewSummaryRowTuple> =
             generics::db_metrics::track_database_call::<entry::table, _, _>(
-                query.get_results_async(conn),
+                query.get_results_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Filter,
             )
             .await
             .change_context(errors::DatabaseError::Others)
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while aggregating transaction status counts by rule and account for profile_id: {profile_id}"
                 )
@@ -586,7 +586,7 @@ impl Transaction {
     }
 
     pub async fn list_v2_paginated(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         filters: TransactionListFiltersV2,
         rule_missing_threshold_map: HashMap<String, Option<PrimitiveDateTime>>,
@@ -642,9 +642,7 @@ impl Transaction {
             }
         }
 
-        query = query
-            .filter(dsl::profile_id.eq(profile_id.to_owned()))
-            .filter(dsl::status.ne(DieselTransactionStatus::Archived));
+        query = query.filter(dsl::profile_id.eq(profile_id.to_owned()));
 
         if let Some(transaction_id) = filters.transaction_id {
             query = query.filter(dsl::transaction_id.eq(transaction_id));
@@ -725,6 +723,28 @@ impl Transaction {
                     query.order((dsl::effective_at.desc(), dsl::id.desc()))
                 }
             }
+            TransactionListSortField::Version { cursor_value } => {
+                if let Some(cursor) = cursor_value {
+                    query = if ascending {
+                        query.filter(
+                            dsl::version.gt(cursor.version).or(dsl::version
+                                .eq(cursor.version)
+                                .and(dsl::id.gt(cursor.id.clone()))),
+                        )
+                    } else {
+                        query.filter(
+                            dsl::version.lt(cursor.version).or(dsl::version
+                                .eq(cursor.version)
+                                .and(dsl::id.lt(cursor.id.clone()))),
+                        )
+                    };
+                }
+                if ascending {
+                    query.order((dsl::version.asc(), dsl::id.asc()))
+                } else {
+                    query.order((dsl::version.desc(), dsl::id.desc()))
+                }
+            }
         };
 
         query = query.limit(i64::from(pagination.fetch_limit + 1));
@@ -733,12 +753,12 @@ impl Transaction {
 
         let mut page_rows: Vec<(Self, ReconRule)> =
             generics::db_metrics::track_database_call::<transaction::table, _, _>(
-                query.get_results_async(conn),
+                query.get_results_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Filter,
             )
             .await
             .change_context(errors::DatabaseError::Others)
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!("Error while listing v2 transactions for profile_id: {profile_id}")
             })?;
 
@@ -765,7 +785,7 @@ impl Transaction {
     }
 
     pub async fn aggregate_time_series_status_counts_by_rule(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         time_range: DefinedTimeRange,
         granularity: Granularity,
@@ -816,12 +836,12 @@ impl Transaction {
 
         let rows: Vec<TransactionOverviewRowTuple> =
             generics::db_metrics::track_database_call::<transaction::table, _, _>(
-                query.get_results_async(conn),
+                query.get_results_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Filter,
             )
             .await
             .change_context(errors::DatabaseError::Others)
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while aggregating transaction time series for profile_id: {profile_id}"
                 )
@@ -863,7 +883,7 @@ impl Transaction {
 }
 
 impl TransactionNew {
-    pub async fn insert(self, conn: &PgPooledConn) -> StorageResult<Transaction> {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<Transaction> {
         generics::generic_insert(conn, self).await
     }
 }

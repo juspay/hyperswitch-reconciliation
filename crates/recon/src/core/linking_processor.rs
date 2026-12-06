@@ -3,11 +3,15 @@ use common_enums::LinkingProcessorStatus;
 use common_types::entry_linking::{
     status::DomainEntryLinkingStatus, EntryLinkingData, EntryLinkingDataV1,
 };
-use common_utils::{auth::AuthContext, logging};
+use common_utils::auth::AuthContext;
 use diesel_models::entry::EntryUpdate;
+use recon_env::logging;
 use tokio::sync::watch;
 
-use storage_impl::{account::AccountInterface, entry::EntryInterface};
+use storage_impl::{
+    account::AccountReadInterface,
+    entry::{EntryReadInterface, EntryWriteInterface},
+};
 
 use crate::{
     domain::linking_processor::process_entry_linking_core,
@@ -58,8 +62,8 @@ pub async fn enqueue_entry(
         .await
         .to_not_found_response(|| LinkingProcessorError::EntryNotFound)?;
 
-    let linking_status = entry.linking_status.map(DomainEntryLinkingStatus::from);
-    if !linking_status.is_some_and(|status| status.is_enqueuable()) {
+    let linking_status = DomainEntryLinkingStatus::from(entry.linking_status);
+    if !linking_status.is_enqueuable() {
         return Err(LinkingProcessorError::InvalidEntryLinkingStatus {
             current_status: linking_status,
             expected_statuses: DomainEntryLinkingStatus::iter()
@@ -93,8 +97,8 @@ pub async fn process_entry(
         .await
         .to_not_found_response(|| LinkingProcessorError::EntryNotFound)?;
 
-    let linking_status = entry.linking_status.map(DomainEntryLinkingStatus::from);
-    if linking_status != Some(DomainEntryLinkingStatus::Pending) {
+    let linking_status = DomainEntryLinkingStatus::from(entry.linking_status);
+    if linking_status != DomainEntryLinkingStatus::Pending {
         return Err(LinkingProcessorError::InvalidEntryLinkingStatus {
             current_status: linking_status,
             expected_statuses: vec![DomainEntryLinkingStatus::Pending],

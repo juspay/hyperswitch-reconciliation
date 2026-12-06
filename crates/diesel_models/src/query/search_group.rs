@@ -1,24 +1,25 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_enums::SearchGroupStatus;
-use common_utils::logging;
 use diesel::{debug_query, pg::Pg, prelude::*};
 use error_stack::ResultExt;
+use recon_env::logging;
 
 use crate::{
+    connection::{ReadConnection, WriteConnection},
     errors::DatabaseError,
     query::generics,
     schema::search_group::{self, dsl},
     search_group::{SearchGroup, SearchGroupNew, SearchGroupUpdateInternal},
-    PgPooledConn, StorageResult,
+    StorageResult,
 };
 
 impl SearchGroup {
-    pub async fn find_by_id(conn: &PgPooledConn, id: String) -> StorageResult<Self> {
+    pub async fn find_by_id(conn: &impl ReadConnection, id: String) -> StorageResult<Self> {
         generics::generic_find_by_id::<search_group::table, _, _>(conn, id).await
     }
 
     pub async fn find_by_id_and_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         id: &str,
         profile_id: &str,
     ) -> StorageResult<Self> {
@@ -28,13 +29,13 @@ impl SearchGroup {
 
         generics::generic_find_one::<search_group::table, _, _>(conn, predicate)
             .await
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!("Error while finding search group by profile_id: {profile_id} and id: {id}")
             })
     }
 
     pub async fn find_by_rule_id_and_hashed_group_value(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         rule_id: &str,
         hashed_grouping_value: &str,
     ) -> StorageResult<Option<Self>> {
@@ -51,7 +52,7 @@ impl SearchGroup {
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error finding search group: rule_id={rule_id}, hashed_value={hashed_grouping_value}"
             )
@@ -59,7 +60,7 @@ impl SearchGroup {
     }
 
     pub async fn find_by_primary_transaction_id_and_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         primary_transaction_id: &str,
         profile_id: &str,
     ) -> StorageResult<Option<Self>> {
@@ -75,7 +76,7 @@ impl SearchGroup {
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error finding search group by transaction and profile: primary_transaction_id={primary_transaction_id}, profile_id={profile_id}"
             )
@@ -83,7 +84,7 @@ impl SearchGroup {
     }
 
     pub async fn discard_by_id(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         id: &str,
         update: SearchGroupUpdateInternal,
     ) -> StorageResult<Self> {
@@ -93,18 +94,18 @@ impl SearchGroup {
             update,
         )
         .await
-        .attach_printable_lazy(|| format!("Error updating search group: id={id}"))
+        .attach_with(|| format!("Error updating search group: id={id}"))
     }
 }
 
 impl SearchGroupNew {
-    pub async fn insert(self, conn: &PgPooledConn) -> StorageResult<SearchGroup> {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<SearchGroup> {
         generics::generic_insert(conn, self).await
     }
 
     pub async fn batch_insert(
         search_groups: Vec<Self>,
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
     ) -> StorageResult<Vec<SearchGroup>> {
         if search_groups.is_empty() {
             return Ok(Vec::new());
@@ -114,11 +115,11 @@ impl SearchGroupNew {
         generics::db_metrics::track_database_call::<search_group::table, _, _>(
             diesel::insert_into(search_group::table)
                 .values(search_groups)
-                .get_results_async(conn),
+                .get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Insert,
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(move || format!("Error batch inserting {group_count} search groups"))
+        .attach_with(move || format!("Error batch inserting {group_count} search groups"))
     }
 }

@@ -10,6 +10,7 @@
 )]
 pub mod account_balance_test;
 pub mod account_test;
+pub mod api_key_test;
 pub mod audit_trail_test;
 pub mod auth_test;
 pub mod bulk_operations;

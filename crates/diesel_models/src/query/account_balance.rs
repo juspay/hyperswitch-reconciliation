@@ -20,9 +20,12 @@ use common_enums::{BalanceDirection, EntryStatus};
 use common_types::units::MinorUnit;
 use common_utils::date_time;
 use diesel::prelude::*;
-use error_stack::{report, ResultExt};
+use error_stack::{Report, ResultExt};
 
-use crate::{errors::DatabaseError, query::generics, schema::account, PgPooledConn, StorageResult};
+use crate::{
+    connection::WriteConnection, errors::DatabaseError, query::generics, schema::account,
+    StorageResult,
+};
 
 /// Net change to the ten balance components of one account, in minor units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -145,10 +148,8 @@ impl AccountBalanceAccumulator {
             original_status,
         )
         .checked_neg()
-        .ok_or_else(|| report!(DatabaseError::Others))
-        .attach_printable_lazy(|| {
-            format!("Balance delta negation overflowed for account {account_id}")
-        })?;
+        .ok_or_else(|| Report::new(DatabaseError::Others))
+        .attach_with(|| format!("Balance delta negation overflowed for account {account_id}"))?;
         self.add(account_id, delta)
     }
 
@@ -156,8 +157,8 @@ impl AccountBalanceAccumulator {
         let slot = self.deltas.entry(account_id.to_owned()).or_default();
         *slot = slot
             .checked_add(delta)
-            .ok_or_else(|| report!(DatabaseError::Others))
-            .attach_printable_lazy(|| {
+            .ok_or_else(|| Report::new(DatabaseError::Others))
+            .attach_with(|| {
                 format!("Balance delta accumulation overflowed for account {account_id}")
             })?;
         Ok(())
@@ -177,7 +178,7 @@ impl AccountBalanceAccumulator {
     /// after every entry write and before commit. Every account that was touched is
     /// updated, even when its net delta is zero, so `last_modified_at` always moves.
     /// A missing account fails the enclosing transaction.
-    pub async fn flush(self, conn: &PgPooledConn) -> StorageResult<()> {
+    pub async fn flush(self, conn: &impl WriteConnection) -> StorageResult<()> {
         for (account_id, delta) in self.deltas {
             let rows_updated = generics::db_metrics::track_database_call::<account::table, _, _>(
                 diesel::update(account::table.filter(account::dsl::id.eq(account_id.clone())))
@@ -204,17 +205,15 @@ impl AccountBalanceAccumulator {
                             .eq(account::dsl::matched_debits + delta.matched_debits),
                         account::dsl::last_modified_at.eq(date_time::now()),
                     ))
-                    .execute_async(conn),
+                    .execute_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Update,
             )
             .await
             .change_context(DatabaseError::Others)
-            .attach_printable_lazy(|| {
-                format!("Error applying balance delta to account {account_id}")
-            })?;
+            .attach_with(|| format!("Error applying balance delta to account {account_id}"))?;
 
             if rows_updated != 1 {
-                return Err(report!(DatabaseError::NotFound)).attach_printable_lazy(|| {
+                return Err(Report::new(DatabaseError::NotFound)).attach_with(|| {
                     format!(
                         "Balance flush expected exactly one account row for {account_id}, updated {rows_updated}"
                     )

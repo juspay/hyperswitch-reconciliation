@@ -105,8 +105,8 @@ diesel::table! {
         entry_identifier -> Text,
         exposed_metadata -> Jsonb,
         #[max_length = 64]
-        linking_status -> Nullable<Varchar>,
-        linking_data -> Nullable<Jsonb>,
+        linking_status -> Varchar,
+        linking_data -> Jsonb,
     }
 }
 
@@ -206,6 +206,9 @@ diesel::table! {
         is_active -> Bool,
         created_at -> Timestamp,
         last_modified_at -> Timestamp,
+        #[max_length = 255]
+        name -> Varchar,
+        description -> Text,
     }
 }
 

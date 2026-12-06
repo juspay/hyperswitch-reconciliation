@@ -1,7 +1,7 @@
 use api_models::recon_engine::{ProcessorStatusResponse, ReconTriggerResponse};
 use common_enums::{DieselStagingEntryStatus, ReconProcessorStatus};
 use common_types::staging_entry::status::DomainStagingEntryStatus;
-use common_utils::{auth::AuthContext, logging};
+use recon_env::logging;
 use tokio::sync::watch;
 
 use crate::{
@@ -14,12 +14,11 @@ use crate::{
 pub async fn process_staging_entry(
     state: AppState,
     id: String,
-    auth_context: AuthContext,
 ) -> ReconEngineResponse<ReconTriggerResponse> {
-    // Load staging entry
+    // Admin-only processing is profile-independent; the entry supplies its own scope.
     let staging_entry = state
         .store
-        .find_staging_entry_by_id_and_profile(id.clone(), auth_context.profile_id.clone())
+        .find_staging_entry_by_id(id.clone())
         .await
         .to_not_found_response(|| ReconEngineError::StagingEntryNotFound { id: id.clone() })?;
 
@@ -47,12 +46,11 @@ pub async fn process_staging_entry(
 pub async fn process_duplicate_staging_entry(
     state: AppState,
     id: String,
-    auth_context: AuthContext,
 ) -> ReconEngineResponse<ReconTriggerResponse> {
-    // Load staging entry with profile verification
+    // Admin-only processing is profile-independent; the entry supplies its own scope.
     let staging_entry = state
         .store
-        .find_staging_entry_by_id_and_profile(id.clone(), auth_context.profile_id.clone())
+        .find_staging_entry_by_id(id.clone())
         .await
         .to_not_found_response(|| ReconEngineError::StagingEntryNotFound { id: id.clone() })?;
 

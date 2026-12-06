@@ -12,6 +12,7 @@ use api_models::{
 };
 use common_enums::{EntryStatus, SearchGroupStatus, StagingEntryProcessingMode};
 use common_types::amount::AmountType;
+use rstest::rstest;
 
 use crate::{
     api::{
@@ -29,6 +30,34 @@ pub mod balance_baseline;
 pub mod one_to_many_test;
 pub mod one_to_one_test;
 pub mod types;
+
+#[rstest]
+#[case("process")]
+#[case("process_duplicate")]
+#[actix_web::test]
+async fn staging_entry_processing_requires_admin_key(#[case] operation: &str) {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (_, _, token) = client.bootstrap("Test Merchant", "Test Profile").await;
+    let path = format!("/recon_engine/stag_ent_missing/{operation}");
+
+    let response = client.post(&path).send().await;
+    assert_eq!(response.status(), 401);
+
+    let response = client.post(&path).with_auth(&token).send().await;
+    assert_eq!(response.status(), 401);
+
+    let response = client
+        .post(&path)
+        .header("Authorization", "admin-api-key=invalid")
+        .send()
+        .await;
+    assert_eq!(response.status(), 401);
+
+    // A valid admin key reaches the lookup without a JWT or profile header.
+    let response = client.post(&path).with_admin_key().send().await;
+    assert_eq!(response.status(), 404);
+}
 
 pub async fn run_recon_engine_test(
     rule_type: ReconRuleEngine,
@@ -172,7 +201,7 @@ pub async fn run_recon_engine_test(
                 "/recon_engine/{id}/process",
                 id = created_staging_entry.id
             ))
-            .with_auth(&token)
+            .with_admin_key()
             .send()
             .await;
         assert_eq!(process_response.status(), 200);
@@ -210,7 +239,7 @@ pub async fn run_recon_engine_test(
                         )
                     });
                 assert_eq!(
-                    current.detailed_status,
+                    current.status,
                     ApiStagingEntryStatus::NeedsManualReview(Some(*reason)),
                     "Unexpected failure reason; engine failure: {message}"
                 );
@@ -410,11 +439,7 @@ pub async fn run_recon_engine_test(
                     let account_id = account_name_to_id
                         .get(&exp.account_name)
                         .unwrap_or_else(|| {
-                            panic!(
-                                "Test fixture error: account_name {:?} not found in created accounts {:?}",
-                                exp.account_name,
-                                account_name_to_id.keys().collect::<Vec<_>>()
-                            )
+                            panic!("Test fixture error: expected account not found in created accounts")
                         })
                         .clone();
                     let hashed = recon::utils::recon_engine::hash_string(&exp.source_value).expose();

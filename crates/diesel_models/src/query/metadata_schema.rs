@@ -1,20 +1,21 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_types::metadata_schema::ListMetadataSchemasFilters;
-use common_utils::logging;
 use diesel::{debug_query, pg::Pg, prelude::*};
 use error_stack::ResultExt;
+use recon_env::logging;
 
 use crate::{
+    connection::{ReadConnection, WriteConnection},
     errors,
     metadata_schema::{MetadataSchema, MetadataSchemaNew, MetadataSchemaUpdateInternal},
     query::generics,
     schema::metadata_schema::{self, dsl},
-    PgPooledConn, StorageResult,
+    StorageResult,
 };
 
 impl MetadataSchema {
     pub async fn find_by_id_and_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         id: &str,
         profile_id: &str,
     ) -> StorageResult<Self> {
@@ -24,7 +25,7 @@ impl MetadataSchema {
 
         generics::generic_find_one::<metadata_schema::table, _, _>(conn, predicate)
             .await
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while finding metadata schema by id: {id} and profile_id: {profile_id}"
                 )
@@ -32,7 +33,7 @@ impl MetadataSchema {
     }
 
     pub async fn list_by_ids_and_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         ids: Vec<String>,
         profile_id: &str,
     ) -> StorageResult<Vec<Self>> {
@@ -43,12 +44,12 @@ impl MetadataSchema {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<metadata_schema::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error while listing metadata schemas by ids: {ids:?} and profile_id: {profile_id}"
             )
@@ -56,7 +57,7 @@ impl MetadataSchema {
     }
 
     pub async fn list_by_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         filters: ListMetadataSchemasFilters,
     ) -> StorageResult<Vec<Self>> {
@@ -89,26 +90,26 @@ impl MetadataSchema {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<metadata_schema::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!("Error while listing metadata schemas by profile_id: {profile_id} with filters")
         })
     }
 }
 
 impl MetadataSchemaNew {
-    pub async fn insert(self, conn: &PgPooledConn) -> StorageResult<MetadataSchema> {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<MetadataSchema> {
         generics::generic_insert(conn, self).await
     }
 }
 
 impl MetadataSchema {
     pub async fn update_by_id(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         id: &str,
         update: MetadataSchemaUpdateInternal,
     ) -> StorageResult<Self> {
@@ -118,6 +119,6 @@ impl MetadataSchema {
             update,
         )
         .await
-        .attach_printable_lazy(|| format!("Error while updating metadata schema with id: {id}"))
+        .attach_with(|| format!("Error while updating metadata schema with id: {id}"))
     }
 }

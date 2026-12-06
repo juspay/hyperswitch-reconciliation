@@ -271,10 +271,10 @@
   - Status changes update account debit/credit components (pending→posted)
 <!-- AI-UPDATED: 2026-05-13 - filter+rename+auth changes; empty list is 200, not 404 -->
 - **`GET /search_expectations/primary_transaction/{primary_transaction_id}`**:
-  - **Auth + tenant isolation**: JWT-authenticated with `Permission::ProfileReconTransactionRead`. search_expectation rows have no `profile_id` column of their own, so isolation is enforced **indirectly** — the core first calls `Transaction::find_by_id_and_profile(primary_transaction_id, auth.profile_id)` and returns `SearchExpectationError::TransactionNotFound` (RE-1501, 404) if that lookup fails. Only after the owning transaction is verified does it list the expectations.
+  - **Auth + tenant isolation**: JWT-authenticated with `Permission::ProfileReconTransactionRead`. search_expectation rows have no `profile_id` column of their own, so isolation is enforced **indirectly** — the core first calls `Transaction::find_by_id_and_profile(primary_transaction_id, auth.profile_id)` and returns `SearchExpectationError::TransactionNotFound` (RE_1501, 404) if that lookup fails. Only after the owning transaction is verified does it list the expectations.
   - Returns `Vec<SearchExpectationResponse>` for the *exact* `primary_transaction_id` (per-version, not the logical `transaction_id`). Use `transaction.id` from a recent transaction response — querying an old version's id is legal but only surfaces rows linked to that version.
   - Returns **only `status = Expected`** rows — Archived expectations are filtered at the DB layer (`SearchExpectation::list_expected_by_primary_transaction_id`). A transaction with no live expectations responds `200 []`, not 404.
-  - **Error variants**: only `TransactionNotFound` (RE-1501, HTTP 404) — transaction doesn't exist OR belongs to another profile (intentionally indistinguishable to prevent profile-id enumeration). There is no `SearchExpectationNotFound` — an empty result is a success, not an error.
+  - **Error variants**: only `TransactionNotFound` (RE_1501, HTTP 404) — transaction doesn't exist OR belongs to another profile (intentionally indistinguishable to prevent profile-id enumeration). There is no `SearchExpectationNotFound` — an empty result is a success, not an error.
   - **Pattern to copy for similar profile-less child resources**: do a transaction-by-profile lookup, `change_context` the error to a parent-not-found variant, then proceed to the child query. Avoids leaking child-resource existence across tenants.
 
 ## Recon Rules Core Architecture
@@ -340,7 +340,8 @@
     - `OneToOneSingleSingleV1`, `OneToOneSingleManyV1`, `OneToManySingleSingleV1`, `OneToOneSingleSingleV1WithTolerance` use `source_field: "order_id"`. Since `StagingEntryData::recon_staging_entry` hardcodes `order_id: "order_123"`, every callsite for these rules passes `"order_123"`.
     - `OneToOneManyManyV1`, `OneToOneManySingleV1` use `source_field: "metadata.batch_id"`. Pass the source entry's `batch_id` value from the test case (e.g. `"BATCH-001"`, `"BATCH-002"`). All entries in a single case share the same source batch_id, so all callsites in that case use the same string.
     - Check `recon_rule_test::create_recon_rule_request` to see each rule type's configured `source_field`.
-  - **Test-fixture names → real account_ids**: the runner builds an `account_name → account_id` map from the accounts created at setup and translates before comparing against the API's real `target_account_id`. A typo in the fixture name panics with `Test fixture error: account_name {?} not found in created accounts`.
+  <!-- AI-UPDATED: 2026-11-18 - Keep fixture identifiers out of CI panic output -->
+  - **Test-fixture names → real account_ids**: the runner builds an `account_name → account_id` map from the accounts created at setup and translates before comparing against the API's real `target_account_id`. A typo in the fixture name panics with `Test fixture error: expected account not found in created accounts` without dumping account names or IDs.
   - **Why this shape, not statuses or account-name-only**: every returned row is `status = Expected` (filtered at the DB layer), so status carries no information. The `(account, source-value-hash)` pair fully identifies *which* expectation, and verifying the hash catches encoding bugs (wrong field used as source, hash function changed, etc.) that an account-only check would miss.
 
 ## Critical Paths (Moved from main CRITICAL-PATHS.md)
@@ -372,6 +373,10 @@
   - Impact: Prevents financial discrepancies and ensures proper reconciliation
 - **Grouping Field Required**: ManySingle strategy requires valid grouping field for source aggregation
 - **Partial Payment Logic**: SingleMany strategy must handle partial payments correctly without negative remaining amounts
+
+### Manual Processing Authentication
+<!-- AI-UPDATED: 2026-11-30 - Manual processing is an admin operation, not a frontend action -->
+- `POST /recon_engine/{id}/process` and `/process_duplicate` require `Authorization: admin-api-key=<secret>`; JWTs are rejected. Admin lookup uses the physical staging-entry `id` without a profile header; merchant/profile scope comes from the stored entry, not the caller. Duplicate override still requires a duplicate-review entry.
 
 ### Rule Orchestration Gotchas
 
@@ -782,7 +787,7 @@
   - **Non-Voidable Statuses**: `Processed`, `Void`, and `Archived` statuses cannot be voided (finalized states)
 - **Validation Integration**: Void validation occurs in `void_staging_entry()` core function BEFORE database operations
   - **Error Type**: Returns `StagingEntryNotVoidable` error with staging entry ID for clear user feedback
-  - **API Error Code**: Maps to 400 Bad Request with error code "RE-410" for client-side handling
+  - **API Error Code**: Maps to 400 Bad Request with error code "RE_410" for client-side handling
   - **Security**: Validation happens after existence and profile ownership checks but before expensive versioning operations
 <!-- AI-UPDATED: 2025-10-16 - Search duplicates status column for lifecycle management -->
 - **Search Duplicates Status Management**: Added `status` column for proper duplicate lifecycle tracking

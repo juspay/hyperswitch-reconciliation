@@ -6,12 +6,12 @@
 //! that the additive update lands and that a failed flush leaves no partial change.
 
 use api_models::account::GetAccountResponse;
-use async_bb8_diesel::{AsyncConnection, ConnectionManager};
-use bb8::Pool;
 use common_enums::{BalanceDirection, EntryStatus};
 use common_types::units::{FloatMajorUnit, MinorUnit};
-use diesel::PgConnection;
-use diesel_models::{errors::DatabaseError, query::account_balance::AccountBalanceAccumulator};
+use diesel_models::{
+    connection::WriteConnection, errors::DatabaseError,
+    query::account_balance::AccountBalanceAccumulator,
+};
 use pretty_assertions::assert_eq;
 use storage_impl::Store;
 
@@ -53,13 +53,9 @@ async fn balance_components(
 }
 
 async fn store_for(app: &TestApp) -> Store {
-    let manager =
-        ConnectionManager::<PgConnection>::new(app.config.database.get_inner().get_database_url());
-    let master_pool = Pool::builder()
-        .build(manager)
+    Store::new(&app.config.database.get_inner().clone().into())
         .await
-        .expect("test database pool");
-    Store { master_pool }
+        .expect("test database store")
 }
 
 #[tokio::test]
@@ -72,9 +68,9 @@ async fn flush_applies_net_delta_additively_in_one_update() {
     let before = balance_components(&client, &token, &account_id).await;
 
     let store = store_for(&app).await;
-    let conn = store.get_connection().await.expect("connection");
+    let conn = store.write_conn().await.expect("connection");
     let flushed_account_id = account_id.clone();
-    conn.transaction_async(|conn| async move {
+    conn.transaction(|conn| async move {
         let mut balances = AccountBalanceAccumulator::new();
         // 123.45 pending credit applied, 23.45 of it reversed: net +100.00 pending credits.
         balances
@@ -126,10 +122,10 @@ async fn flush_rolls_back_the_whole_transaction_when_an_account_is_missing() {
     let before = balance_components(&client, &token, &account_id).await;
 
     let store = store_for(&app).await;
-    let conn = store.get_connection().await.expect("connection");
+    let conn = store.write_conn().await.expect("connection");
     let flushed_account_id = account_id.clone();
     let result: Result<(), DatabaseError> = conn
-        .transaction_async(|conn| async move {
+        .transaction(|conn| async move {
             let mut balances = AccountBalanceAccumulator::new();
             balances
                 .apply_entry(
@@ -176,10 +172,10 @@ async fn flush_updates_every_touched_account_even_when_its_net_delta_is_zero() {
     let before = balance_components(&client, &token, &account_id).await;
 
     let store = store_for(&app).await;
-    let conn = store.get_connection().await.expect("connection");
+    let conn = store.write_conn().await.expect("connection");
     let flushed_account_id = account_id.clone();
     let result: Result<(), DatabaseError> = conn
-        .transaction_async(|conn| async move {
+        .transaction(|conn| async move {
             let mut balances = AccountBalanceAccumulator::new();
             // Net zero on a missing account is still an update, so it must still fail.
             balances

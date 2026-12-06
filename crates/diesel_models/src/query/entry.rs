@@ -1,16 +1,18 @@
-use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
-use common_utils::{chunking::chunked, logging};
+use async_bb8_diesel::AsyncRunQueryDsl;
+use common_utils::chunking::chunked;
 use diesel::{debug_query, pg::Pg, prelude::*};
-use error_stack::{report, ResultExt};
+use error_stack::{Report, ResultExt};
 use futures::future;
+use recon_env::logging;
 
 use crate::{
+    connection::{ReadConnection, WriteConnection},
     entry::{Entry, EntryNew, EntryPage, EntryUpdateInternal, ExpectedEntryUpdateInternal},
     errors::DatabaseError,
     query::{account_balance::AccountBalanceAccumulator, generics},
     schema::entry::{self, dsl},
     search_duplicate::{SearchDuplicate, SearchDuplicateUpdate},
-    PgPooledConn, StorageResult,
+    StorageResult,
 };
 
 use common_enums::{DieselEntryLinkingStatus, EntryStatus, SearchDuplicateStatus};
@@ -38,12 +40,12 @@ impl EntryNew {
     /// `balances` before commit.
     pub async fn insert_deferred(
         self,
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         balances: &mut AccountBalanceAccumulator,
     ) -> StorageResult<Entry> {
         let inserted_entry: Entry = generics::generic_insert(conn, self)
             .await
-            .attach_printable("Error inserting entry")?;
+            .attach("Error inserting entry")?;
 
         balances.apply_entry(
             &inserted_entry.account_id,
@@ -62,15 +64,15 @@ impl EntryNew {
                 .into(),
             )
             .await
-            .attach_printable("Error updating search duplicate status for new entry")?;
+            .attach("Error updating search duplicate status for new entry")?;
         }
 
         Ok(inserted_entry)
     }
 
     /// Insert one entry and apply its balance effect atomically.
-    pub async fn insert(self, conn: &PgPooledConn) -> StorageResult<Entry> {
-        conn.transaction_async(|conn| async move {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<Entry> {
+        conn.transaction(|conn| async move {
             let mut balances = AccountBalanceAccumulator::new();
 
             let inserted_entry = self
@@ -90,14 +92,14 @@ impl EntryNew {
         })
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable("Transaction failed while inserting entry and updating account balance")
+        .attach("Transaction failed while inserting entry and updating account balance")
     }
 
     /// Insert entries in chunks and register their balance effects in `balances`.
     /// Writes nothing to the account table: the owner of the enclosing transaction
     /// must flush `balances` before commit.
     pub async fn batch_insert_chunked_deferred(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         entries: Vec<Self>,
         balances: &mut AccountBalanceAccumulator,
     ) -> StorageResult<Vec<Entry>> {
@@ -114,12 +116,12 @@ impl EntryNew {
             logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
             let rows: Vec<Entry> = generics::db_metrics::track_database_call::<entry::table, _, _>(
-                query.get_results_async(conn),
+                query.get_results_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Insert,
             )
             .await
-            .map_err(|error| report!(DatabaseError::from(error)))
-            .attach_printable_lazy(|| {
+            .map_err(|error| Report::new(DatabaseError::from(error)))
+            .attach_with(|| {
                 format!(
                     "Error while inserting entry chunk (chunk_idx={chunk_idx}, chunk_len={chunk_len}, total={entry_count})"
                 )
@@ -154,19 +156,19 @@ impl EntryNew {
                 })
         }))
         .await
-        .attach_printable("Error updating search duplicates for batch insert")?;
+        .attach("Error updating search duplicates for batch insert")?;
 
         Ok(inserted_entries)
     }
 
     /// Insert entries in chunks and apply their balance effects atomically.
     pub async fn batch_insert_chunked(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         entries: Vec<Self>,
     ) -> StorageResult<Vec<Entry>> {
         let entry_count = entries.len();
 
-        conn.transaction_async(|conn| async move {
+        conn.transaction(|conn| async move {
             let mut balances = AccountBalanceAccumulator::new();
 
             let inserted_entries = Self::batch_insert_chunked_deferred(&conn, entries, &mut balances)
@@ -185,7 +187,7 @@ impl EntryNew {
         })
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(move || {
+        .attach_with(move || {
             format!("Transaction failed while batch inserting {entry_count} entries and updating account balances")
         })
     }
@@ -193,7 +195,7 @@ impl EntryNew {
 
 impl Entry {
     pub async fn update_by_id(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         entry_id: &str,
         entry_update: EntryUpdateInternal,
     ) -> StorageResult<Self> {
@@ -203,15 +205,18 @@ impl Entry {
             entry_update,
         )
         .await
-        .attach_printable_lazy(|| format!("Error while updating entry for entry_id: {entry_id}"))
+        .attach_with(|| format!("Error while updating entry for entry_id: {entry_id}"))
     }
 
-    pub async fn find_by_entry_id(conn: &PgPooledConn, entry_id: String) -> StorageResult<Self> {
+    pub async fn find_by_entry_id(
+        conn: &impl ReadConnection,
+        entry_id: String,
+    ) -> StorageResult<Self> {
         generics::generic_find_by_id::<entry::table, _, _>(conn, entry_id).await
     }
 
     pub async fn list_by_account_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         account_id: &str,
         filters: ListEntriesFilters,
     ) -> StorageResult<Vec<Self>> {
@@ -238,7 +243,7 @@ impl Entry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         match generics::db_metrics::track_database_call::<entry::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
@@ -246,18 +251,16 @@ impl Entry {
             Ok(value) => Ok(value),
             Err(err) => match err {
                 diesel::result::Error::NotFound => {
-                    Err(report!(err)).change_context(DatabaseError::NotFound)
+                    Err(Report::new(err)).change_context(DatabaseError::NotFound)
                 }
-                _ => Err(report!(err)).change_context(DatabaseError::Others),
+                _ => Err(Report::new(err)).change_context(DatabaseError::Others),
             },
         }
-        .attach_printable_lazy(|| {
-            format!("Error while listing entries for account_id: {account_id}")
-        })
+        .attach_with(|| format!("Error while listing entries for account_id: {account_id}"))
     }
 
     pub async fn list_by_transaction_id_and_version(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         transaction_id: &str,
         version: Option<i32>,
     ) -> StorageResult<Vec<Self>> {
@@ -272,7 +275,7 @@ impl Entry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         match generics::db_metrics::track_database_call::<entry::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
@@ -280,18 +283,16 @@ impl Entry {
             Ok(value) => Ok(value),
             Err(err) => match err {
                 diesel::result::Error::NotFound => {
-                    Err(report!(err)).change_context(DatabaseError::NotFound)
+                    Err(Report::new(err)).change_context(DatabaseError::NotFound)
                 }
-                _ => Err(report!(err)).change_context(DatabaseError::Others),
+                _ => Err(Report::new(err)).change_context(DatabaseError::Others),
             },
         }
-        .attach_printable_lazy(|| {
-            format!("Error while listing entries for transaction_id: {transaction_id}")
-        })
+        .attach_with(|| format!("Error while listing entries for transaction_id: {transaction_id}"))
     }
 
     pub async fn list_paginated(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         filters: EntryListFilters,
         pagination: PaginationQuery<EntryListSortField>,
     ) -> StorageResult<EntryPage> {
@@ -391,12 +392,12 @@ impl Entry {
 
         let mut entries: Vec<Self> =
             generics::db_metrics::track_database_call::<entry::table, _, _>(
-                query.get_results_async(conn),
+                query.get_results_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Filter,
             )
             .await
             .change_context(DatabaseError::Others)
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while listing entries for logical_transaction_id: {logical_transaction_id}"
                 )
@@ -416,7 +417,7 @@ impl Entry {
     }
 
     pub async fn list_expected_by_transaction_id_version_and_account(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         transaction_id: &str,
         version: i32,
         account_id: &str,
@@ -430,12 +431,12 @@ impl Entry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<entry::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error while listing expected entries for transaction_id: {transaction_id}, version: {version}, account_id: {account_id}"
             )
@@ -443,7 +444,7 @@ impl Entry {
     }
 
     pub async fn find_first_pending_source_by_transaction_id_and_version(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         transaction_id: &str,
         version: i32,
         source_account_id: &str,
@@ -459,12 +460,12 @@ impl Entry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         let result: Self = generics::db_metrics::track_database_call::<entry::table, _, _>(
-            query.get_result_async(conn),
+            query.get_result_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error while finding first pending source entry for transaction_id: {transaction_id}, version: {version}, source_account_id: {source_account_id}",
             )
@@ -476,7 +477,7 @@ impl Entry {
     /// Replace an Expected entry's amount after a source append and register the
     /// resulting balance change in `balances`. Writes nothing to the account table.
     pub async fn update_expected_for_source_append_deferred(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         current: &Self,
         update: ExpectedEntryUpdateInternal,
         balances: &mut AccountBalanceAccumulator,
@@ -497,7 +498,7 @@ impl Entry {
                 update,
             )
             .await
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while updating expected entry after source append: {}",
                     current.id
@@ -517,7 +518,7 @@ impl Entry {
     /// Archive one entry and register the reversal of its balance effect in
     /// `balances`. Writes nothing to the account table.
     pub async fn discard_entry_by_id_deferred(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         entry_id: &str,
         entry_update: EntryUpdateInternal,
         balances: &mut AccountBalanceAccumulator,
@@ -531,9 +532,7 @@ impl Entry {
                 entry_update,
             )
             .await
-            .attach_printable_lazy(|| {
-                format!("Error while discarding entry for entry_id: {entry_id}")
-            })?;
+            .attach_with(|| format!("Error while discarding entry for entry_id: {entry_id}"))?;
 
         if let Some(original_status) = updated_entry.discarded_status {
             balances.reverse_entry(
@@ -548,7 +547,7 @@ impl Entry {
     }
 
     pub async fn list_entries_by_ids(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         entry_ids: Vec<String>,
     ) -> StorageResult<Vec<Self>> {
         if entry_ids.is_empty() {
@@ -560,20 +559,45 @@ impl Entry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<entry::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_printable_lazy(|| format!("Error while listing entries by IDs: {entry_ids:?}"))
+        .attach_with(|| format!("Error while listing entries by IDs: {entry_ids:?}"))
     }
 
-    pub async fn list_linking_pending(conn: &PgPooledConn, limit: u16) -> StorageResult<Vec<Self>> {
+    pub async fn count_linking_pending_by_account_ids(
+        conn: &impl ReadConnection,
+        account_ids: &[String],
+    ) -> StorageResult<i64> {
+        let query = dsl::entry
+            .filter(dsl::account_id.eq_any(account_ids.to_vec()))
+            .filter(dsl::linking_status.eq(DieselEntryLinkingStatus::Pending))
+            .count();
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry::table, _, _>(
+            query.get_result_async::<i64>(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Count,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!("Error while counting linking pending entries for account_ids: {account_ids:?}")
+        })
+    }
+
+    pub async fn list_linking_pending(
+        conn: &impl ReadConnection,
+        limit: u16,
+    ) -> StorageResult<Vec<Self>> {
         entry::table
             .filter(entry::linking_status.eq(DieselEntryLinkingStatus::Pending))
             .order((entry::created_at.asc(), entry::id.asc()))
             .limit(i64::from(limit))
-            .load_async(conn)
+            .load_async(conn.inner())
             .await
             .change_context(DatabaseError::Others)
     }

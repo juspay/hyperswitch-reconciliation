@@ -1,4 +1,4 @@
-use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
+use async_bb8_diesel::AsyncRunQueryDsl;
 use bigdecimal::BigDecimal;
 use common_enums::{BalanceDirection, Currency, DieselStagingEntryStatus};
 use common_types::{
@@ -9,15 +9,17 @@ use common_types::{
     },
     units::MinorUnit,
 };
-use common_utils::{chunking::chunked, logging};
+use common_utils::chunking::chunked;
 use diesel::dsl::{case_when, count_star};
 use diesel::{debug_query, pg::Pg, prelude::*};
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
+use recon_env::logging;
 
 const STAGING_ENTRY_BATCH_CHUNK_SIZE: usize = 1000;
 
 use crate::{
     account::Account,
+    connection::{ReadConnection, WriteConnection},
     errors,
     query::generics,
     schema::{
@@ -30,7 +32,7 @@ use crate::{
         StagingEntryOverviewRow, StagingEntryUpdateInternal,
     },
     transformation_config::TransformationConfig,
-    PgPooledConn, StorageResult,
+    StorageResult,
 };
 
 type StagingEntryOverviewSummaryRowTuple = (
@@ -43,12 +45,12 @@ type StagingEntryOverviewSummaryRowTuple = (
 );
 
 impl StagingEntry {
-    pub async fn find_by_id(conn: &PgPooledConn, id: String) -> StorageResult<Self> {
+    pub async fn find_by_id(conn: &impl ReadConnection, id: String) -> StorageResult<Self> {
         generics::generic_find_one::<staging_entry::table, _, _>(conn, dsl::id.eq(id)).await
     }
 
     pub async fn find_by_id_and_profile(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         id: String,
         profile_id: String,
     ) -> StorageResult<Self> {
@@ -60,7 +62,7 @@ impl StagingEntry {
     }
 
     pub async fn list_staging_entries_by_primary_ids_and_profile(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         ids: &[String],
         profile_id: &str,
         limit: Option<i64>,
@@ -77,12 +79,12 @@ impl StagingEntry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!(
                 "Error while finding staging entries for profile_id: {profile_id} and ids: {ids:?}"
             )
@@ -90,7 +92,7 @@ impl StagingEntry {
     }
 
     pub async fn list_with_account_by_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         filters: ListStagingEntriesFilters,
         limit: Option<i64>,
@@ -144,7 +146,7 @@ impl StagingEntry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         query
-            .get_results_async::<(Self, Account, TransformationConfig)>(conn)
+            .get_results_async::<(Self, Account, TransformationConfig)>(conn.inner())
             .await
             .map(|results| {
                 results
@@ -159,14 +161,14 @@ impl StagingEntry {
                     .collect()
             })
             .map_err(|err| {
-                report!(errors::DatabaseError::Others).attach_printable(format!(
+                error_stack::Report::new(errors::DatabaseError::Others).attach(format!(
                     "Error while listing staging entries for profile_id: {profile_id}: {err}"
                 ))
             })
     }
 
     pub async fn list_v2_paginated(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         filters: StagingEntryListFiltersV2,
         pagination: PaginationQuery<StagingEntryListSortField>,
@@ -181,8 +183,7 @@ impl StagingEntry {
 
         query = query
             .filter(dsl::profile_id.eq(profile_id.to_owned()))
-            .filter(transformation_config::profile_id.eq(profile_id.to_owned()))
-            .filter(dsl::status.ne(DieselStagingEntryStatus::Archived));
+            .filter(transformation_config::profile_id.eq(profile_id.to_owned()));
 
         if let Some(status) = filters.status {
             query = query.filter(dsl::status.eq_any(status));
@@ -273,6 +274,29 @@ impl StagingEntry {
                     query.order((dsl::effective_at.desc(), dsl::id.desc()))
                 }
             }
+            StagingEntryListSortField::Version { cursor_value } => {
+                if let Some(cursor) = cursor_value {
+                    query = if ascending {
+                        query.filter(
+                            dsl::version.gt(cursor.version).or(dsl::version
+                                .eq(cursor.version)
+                                .and(dsl::id.gt(cursor.id.clone()))),
+                        )
+                    } else {
+                        query.filter(
+                            dsl::version.lt(cursor.version).or(dsl::version
+                                .eq(cursor.version)
+                                .and(dsl::id.lt(cursor.id.clone()))),
+                        )
+                    };
+                }
+
+                if ascending {
+                    query.order((dsl::version.asc(), dsl::id.asc()))
+                } else {
+                    query.order((dsl::version.desc(), dsl::id.desc()))
+                }
+            }
         };
 
         query = query.limit(i64::from(pagination.fetch_limit + 1));
@@ -281,7 +305,7 @@ impl StagingEntry {
 
         let mut views: Vec<StagingEntryAccountView> =
             generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-                query.get_results_async::<(Self, Account, TransformationConfig)>(conn),
+                query.get_results_async::<(Self, Account, TransformationConfig)>(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Filter,
             )
             .await
@@ -298,7 +322,7 @@ impl StagingEntry {
                     .collect()
             })
             .change_context(errors::DatabaseError::Others)
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!("Error while listing v2 staging entries for profile_id: {profile_id}")
             })?;
 
@@ -316,7 +340,7 @@ impl StagingEntry {
     }
 
     pub async fn list_all_staging_entries(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         status: Option<DieselStagingEntryStatus>,
         limit: u16,
     ) -> StorageResult<Vec<Self>> {
@@ -332,16 +356,16 @@ impl StagingEntry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| "Error while listing all staging entries".to_string())
+        .attach_with(|| "Error while listing all staging entries".to_string())
     }
 
     pub async fn count_pending_by_profile(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
     ) -> StorageResult<i64> {
         let query = dsl::staging_entry
@@ -352,18 +376,18 @@ impl StagingEntry {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-            query.get_result_async::<i64>(conn),
+            query.get_result_async::<i64>(conn.inner()),
             generics::db_metrics::DatabaseOperation::Count,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!("Error while counting pending staging entries for profile_id: {profile_id}")
         })
     }
 
     pub async fn update_by_id(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         id: &str,
         staging_entry_update: StagingEntryUpdateInternal,
     ) -> StorageResult<Self> {
@@ -373,11 +397,11 @@ impl StagingEntry {
             staging_entry_update,
         )
         .await
-        .attach_printable_lazy(|| format!("Error while updating staging entry for id: {id}"))
+        .attach_with(|| format!("Error while updating staging entry for id: {id}"))
     }
 
     pub async fn aggregate_status_counts_by_account(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         time_range: TimeRange,
         account_ids: Option<Vec<String>>,
@@ -420,12 +444,12 @@ impl StagingEntry {
 
         let rows: Vec<StagingEntryOverviewSummaryRowTuple> =
             generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-                query.get_results_async(conn),
+                query.get_results_async(conn.inner()),
                 generics::db_metrics::DatabaseOperation::Filter,
             )
             .await
             .change_context(errors::DatabaseError::Others)
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!(
                     "Error while aggregating staging entry status counts for profile_id: {profile_id}"
                 )
@@ -450,17 +474,17 @@ impl StagingEntry {
 }
 
 impl StagingEntryNew {
-    pub async fn insert(self, conn: &PgPooledConn) -> StorageResult<StagingEntry> {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<StagingEntry> {
         generics::generic_insert(conn, self).await
     }
 
     pub async fn batch_insert_chunked(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         staging_entries: Vec<Self>,
     ) -> StorageResult<Vec<StagingEntry>> {
         let entries_count = staging_entries.len();
 
-        conn.transaction_async(|conn| async move {
+        conn.transaction(|conn| async move {
             let mut inserted: Vec<StagingEntry> = Vec::with_capacity(entries_count);
 
             for (chunk_idx, chunk) in
@@ -472,7 +496,7 @@ impl StagingEntryNew {
 
                 let rows: Vec<StagingEntry> =
                     generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-                        query.get_results_async(&conn),
+                        query.get_results_async(conn.inner()),
                         generics::db_metrics::DatabaseOperation::Insert,
                     )
                     .await
@@ -491,7 +515,7 @@ impl StagingEntryNew {
         })
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!("Transaction failed while batch inserting {entries_count} staging entries")
         })
     }

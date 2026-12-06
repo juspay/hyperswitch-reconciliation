@@ -1,20 +1,21 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_types::ingestion::ListIngestionConfigsFilters;
-use common_utils::logging;
 use diesel::{debug_query, pg::Pg, prelude::*};
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
+use recon_env::logging;
 
 use crate::{
+    connection::{ReadConnection, WriteConnection},
     errors,
     ingestion_config::{IngestionConfig, IngestionConfigNew, IngestionConfigUpdateInternal},
     query::generics,
     schema::ingestion_config::{self, dsl},
-    PgPooledConn, StorageResult,
+    StorageResult,
 };
 
 impl IngestionConfig {
     pub async fn find_by_ingestion_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         ingestion_id: &str,
     ) -> StorageResult<Self> {
         generics::generic_find_by_id::<ingestion_config::table, _, _>(conn, ingestion_id.to_owned())
@@ -22,7 +23,7 @@ impl IngestionConfig {
     }
 
     pub async fn find_by_profile_id_and_ingestion_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         ingestion_id: &str,
     ) -> StorageResult<Self> {
@@ -32,13 +33,13 @@ impl IngestionConfig {
 
         generics::generic_find_one::<ingestion_config::table, _, _>(conn, predicate)
             .await
-            .attach_printable_lazy(|| {
+            .attach_with(|| {
                 format!("Error while finding ingestion config by profile_id: {profile_id} and ingestion_id: {ingestion_id}")
             })
     }
 
     pub async fn list_by_profile_id(
-        conn: &PgPooledConn,
+        conn: &impl ReadConnection,
         profile_id: &str,
         filters: ListIngestionConfigsFilters,
     ) -> StorageResult<Vec<Self>> {
@@ -65,22 +66,25 @@ impl IngestionConfig {
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<ingestion_config::table, _, _>(
-            query.get_results_async(conn),
+            query.get_results_async(conn.inner()),
             generics::db_metrics::DatabaseOperation::Filter,
         )
         .await
         .map_err(|err| {
-            report!(errors::DatabaseError::Others)
-                .attach_printable(format!("Error while listing ingestion configs: {err}"))
+            error_stack::Report::new(errors::DatabaseError::Others)
+                .attach(format!("Error while listing ingestion configs: {err}"))
         })
     }
 
-    pub async fn insert(conn: &PgPooledConn, new: IngestionConfigNew) -> StorageResult<Self> {
+    pub async fn insert(
+        conn: &impl WriteConnection,
+        new: IngestionConfigNew,
+    ) -> StorageResult<Self> {
         generics::generic_insert::<ingestion_config::table, _, _>(conn, new).await
     }
 
     pub async fn update_by_ingestion_id(
-        conn: &PgPooledConn,
+        conn: &impl WriteConnection,
         ingestion_id: &str,
         update: IngestionConfigUpdateInternal,
     ) -> StorageResult<Self> {
@@ -90,7 +94,7 @@ impl IngestionConfig {
             update,
         )
         .await
-        .attach_printable_lazy(|| {
+        .attach_with(|| {
             format!("Error while updating ingestion config with ingestion_id: {ingestion_id}")
         })
     }

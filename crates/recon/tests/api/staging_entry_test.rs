@@ -12,10 +12,10 @@ use api_models::{
         OneToOneSingleSingleTarget, OneToOneStrategy, ReconRuleCreateRequest, ReconStrategy,
     },
     staging_entry::{
-        ApiStagingEntryCoarseStatus, ApiStagingEntryListFiltersV2, ApiStagingEntryStatus,
-        GetStagingEntryResponse, ListStagingEntriesV2Request, NeedsManualReviewData,
-        StagingEntryCreateRequest, StagingEntryData as ApiStagingEntryData, StagingEntryListV2Page,
-        StagingEntryUpdateRequest, VoidStagingEntryRequest,
+        ApiStagingEntryListFiltersV2, ApiStagingEntryStatus, GetStagingEntryResponse,
+        ListStagingEntriesV2Request, NeedsManualReviewData, StagingEntryCreateRequest,
+        StagingEntryData as ApiStagingEntryData, StagingEntryListV2Page, StagingEntryUpdateRequest,
+        VoidStagingEntryRequest,
     },
 };
 use common_enums::{BalanceDirection, Currency, ResolutionActionType, StagingEntryProcessingMode};
@@ -199,7 +199,7 @@ pub async fn create_test_staging_entry(
                                 // Process to get NeedsManualReview status
                                 client
                                     .post(&format!("/recon_engine/{}/process", staging_entry.id))
-                                    .with_auth(token)
+                                    .with_admin_key()
                                     .send()
                                     .await;
 
@@ -315,7 +315,7 @@ pub async fn create_test_staging_entry(
                 // Process the staging entry
                 let _process_response = client
                     .post(&format!("/recon_engine/{}/process", staging_entry.id))
-                    .with_auth(token)
+                    .with_admin_key()
                     .send()
                     .await;
 
@@ -435,7 +435,7 @@ pub async fn create_test_staging_entry(
                                             "/recon_engine/{}/process",
                                             staging_entry.id
                                         ))
-                                        .with_auth(token)
+                                        .with_admin_key()
                                         .send()
                                         .await;
                                     request
@@ -551,7 +551,7 @@ pub async fn create_test_staging_entry(
                             // Process to get NeedsManualReview status
                             client
                                 .post(&format!("/recon_engine/{}/process", staging_entry.id))
-                                .with_auth(token)
+                                .with_admin_key()
                                 .send()
                                 .await;
 
@@ -628,13 +628,10 @@ pub async fn create_test_staging_entry(
 
                 assert_eq!(void_response.status(), 200);
                 let voided_entry: GetStagingEntryResponse = void_response.json().await.unwrap();
-                assert_eq!(voided_entry.status, ApiStagingEntryCoarseStatus::Void);
+                assert_eq!(voided_entry.status, ApiStagingEntryStatus::Void);
 
-                if ApiStagingEntryCoarseStatus::Void.eq(&DomainStagingEntryStatus::from(
-                    &target_data,
-                )
-                .to_api_response()
-                .coarse())
+                if ApiStagingEntryStatus::Void
+                    .eq(&DomainStagingEntryStatus::from(&target_data).to_api_response())
                 {
                     voided_entry
                 } else {
@@ -649,7 +646,7 @@ pub async fn create_test_staging_entry(
                     assert_eq!(get_response.status(), 200);
                     let archived_entry: GetStagingEntryResponse =
                         get_response.json().await.unwrap();
-                    assert_eq!(archived_entry.status, ApiStagingEntryCoarseStatus::Archived);
+                    assert_eq!(archived_entry.status, ApiStagingEntryStatus::Archived);
                     archived_entry
                 }
             }
@@ -938,8 +935,7 @@ async fn test_list_staging_entries_v2_filters_status_account_order_and_time_rang
         &token,
         list_staging_entries_v2_request(
             ApiStagingEntryListFiltersV2 {
-                status: Some(vec![ApiStagingEntryCoarseStatus::Pending]),
-                detailed_status: None,
+                status: Some(vec![ApiStagingEntryStatus::Pending]),
                 entry_type: Some(vec![BalanceDirection::Credit]),
                 account_ids: Some(vec![account_id]),
                 transformation_config_ids: Some(vec![included
@@ -965,7 +961,7 @@ async fn test_list_staging_entries_v2_filters_status_account_order_and_time_rang
     .await;
 
     assert_eq!(staging_entry_ids(&page), vec![included.id]);
-    assert_eq!(page.items[0].status, ApiStagingEntryCoarseStatus::Pending);
+    assert_eq!(page.items[0].status, ApiStagingEntryStatus::Pending);
     assert_eq!(page.items[0].order_id, "v2_filter_order");
     assert_eq!(
         page.items[0].transformation_config.transformation_config_id,
@@ -1005,46 +1001,10 @@ async fn test_list_staging_entries_v2_rejects_invalid_filters() {
         .await;
 
     assert_eq!(invalid_time_response.status(), 400);
-
-    let archived_status_response = client
-        .post("/staging_entries/v2/list")
-        .with_auth(&token)
-        .json(&list_staging_entries_v2_request(
-            ApiStagingEntryListFiltersV2 {
-                status: Some(vec![ApiStagingEntryCoarseStatus::Archived]),
-                ..Default::default()
-            },
-            StagingEntryListSortField::Id { id: None },
-            Some(10),
-            CursorDirection::Next,
-            SortOrder::Desc,
-        ))
-        .send()
-        .await;
-
-    assert_eq!(archived_status_response.status(), 400);
-
-    let archived_detailed_status_response = client
-        .post("/staging_entries/v2/list")
-        .with_auth(&token)
-        .json(&list_staging_entries_v2_request(
-            ApiStagingEntryListFiltersV2 {
-                detailed_status: Some(vec![ApiStagingEntryStatus::Archived]),
-                ..Default::default()
-            },
-            StagingEntryListSortField::Id { id: None },
-            Some(10),
-            CursorDirection::Next,
-            SortOrder::Desc,
-        ))
-        .send()
-        .await;
-
-    assert_eq!(archived_detailed_status_response.status(), 400);
 }
 
 #[actix_web::test]
-async fn test_list_staging_entries_v2_filters_by_detailed_status() {
+async fn test_list_staging_entries_v2_filters_by_sub_status() {
     let app = TestApp::new().await;
     let client = app.api_client();
     let (merchant_id, profile_id, token) = client.bootstrap("Test Merchant", "Test Profile").await;
@@ -1099,22 +1059,13 @@ async fn test_list_staging_entries_v2_filters_by_detailed_status() {
         })
         .unwrap();
     let duplicate = manual_review_entries.next().unwrap();
+    let duplicate_status = ApiStagingEntryStatus::NeedsManualReview(Some(
+        StagingEntryManualReviewData::DuplicateEntry,
+    ));
 
-    // The coarse `status` field must keep reporting the pre-flattening value, while the reason
-    // moves into `detailed_status`.
-    assert_eq!(
-        duplicate.status,
-        ApiStagingEntryCoarseStatus::NeedsManualReview
-    );
-    assert_eq!(
-        duplicate.detailed_status,
-        ApiStagingEntryStatus::NeedsManualReview(Some(
-            StagingEntryManualReviewData::DuplicateEntry
-        ))
-    );
+    assert_eq!(duplicate.status, duplicate_status);
 
-    // The legacy fields stay bare strings and the new ones are nested objects, so the `status` /
-    // `sub_status` keys inside `detailed_status` cannot collide with the top-level `status`.
+    // `status` is flattened into the entry, so its `sub_status` is a top-level key.
     let raw_entry: serde_json::Value = client
         .get(&format!("/staging_entries/{}", duplicate.id))
         .with_auth(&token)
@@ -1124,12 +1075,8 @@ async fn test_list_staging_entries_v2_filters_by_detailed_status() {
         .await
         .unwrap();
     assert_eq!(raw_entry["status"], json!("needs_manual_review"));
+    assert_eq!(raw_entry["sub_status"], json!("duplicate_entry"));
     assert_eq!(raw_entry["discarded_status"], json!(null));
-    assert_eq!(
-        raw_entry["detailed_status"],
-        json!({ "status": "needs_manual_review", "sub_status": "duplicate_entry" })
-    );
-    assert_eq!(raw_entry["detailed_discarded_status"], json!(null));
 
     let duplicates_only = staging_entry_ids(
         &list_staging_entries_v2(
@@ -1137,9 +1084,7 @@ async fn test_list_staging_entries_v2_filters_by_detailed_status() {
             &token,
             list_staging_entries_v2_request(
                 ApiStagingEntryListFiltersV2 {
-                    detailed_status: Some(vec![ApiStagingEntryStatus::NeedsManualReview(Some(
-                        StagingEntryManualReviewData::DuplicateEntry,
-                    ))]),
+                    status: Some(vec![duplicate_status]),
                     ..Default::default()
                 },
                 StagingEntryListSortField::Id { id: None },
@@ -1159,7 +1104,7 @@ async fn test_list_staging_entries_v2_filters_by_detailed_status() {
         .post("/staging_entries/v2/list")
         .with_auth(&token)
         .json(&json!({
-            "filters": { "detailed_status": [{ "status": "needs_manual_review" }] },
+            "filters": { "status": [{ "status": "needs_manual_review" }] },
             "cursor_payload": {
                 "limit": 50,
                 "direction": "next",
@@ -1173,88 +1118,285 @@ async fn test_list_staging_entries_v2_filters_by_detailed_status() {
     assert!(all_manual_review.contains(&duplicate.id));
     assert!(all_manual_review.contains(&no_rules_found.id));
 
-    let coarse_page = list_staging_entries_v2(
-        &client,
-        &token,
-        list_staging_entries_v2_request(
-            ApiStagingEntryListFiltersV2 {
-                status: Some(vec![ApiStagingEntryCoarseStatus::NeedsManualReview]),
-                ..Default::default()
-            },
-            StagingEntryListSortField::Id { id: None },
-            Some(50),
-            CursorDirection::Next,
-            SortOrder::Desc,
-        ),
-    )
-    .await;
-    let coarse_ids = staging_entry_ids(&coarse_page);
-    assert!(coarse_ids.contains(&duplicate.id));
-    assert!(coarse_ids.contains(&no_rules_found.id));
+    // The v1 query param carries only the parent status, which also matches every sub-status.
+    let v1_response = client
+        .get("/staging_entries?status=needs_manual_review")
+        .with_auth(&token)
+        .send()
+        .await;
+    assert_eq!(v1_response.status(), 200);
+    let v1_entries: Vec<GetStagingEntryResponse> = v1_response.json().await.unwrap();
+    let v1_ids: Vec<&str> = v1_entries.iter().map(|entry| entry.id.as_str()).collect();
+    assert!(v1_ids.contains(&duplicate.id.as_str()));
+    assert!(v1_ids.contains(&no_rules_found.id.as_str()));
 }
 
-#[actix_web::test]
-async fn test_list_staging_entries_v2_excludes_archived_entries() {
-    let app = TestApp::new().await;
-    let client = app.api_client();
+struct VersionedStagingEntriesForV2Listing {
+    token: String,
+    superseded: GetStagingEntryResponse,
+    voided: GetStagingEntryResponse,
+    untouched: GetStagingEntryResponse,
+}
+
+async fn setup_versioned_staging_entries_for_v2_listing(
+    client: &crate::common::TestClient,
+) -> VersionedStagingEntriesForV2Listing {
     let (merchant_id, profile_id, token) = client.bootstrap("Test Merchant", "Test Profile").await;
     let account_id =
-        create_test_account(&client, &token, "Test Account", BalanceDirection::Credit).await;
+        create_test_account(client, &token, "Test Account", BalanceDirection::Credit).await;
 
-    let original_entry = create_staging_entry_for_v2_listing(
+    let superseded = create_staging_entry_for_v2_listing(
         &profile_id,
         &merchant_id,
-        &client,
+        client,
         &token,
         &account_id,
         BalanceDirection::Credit,
         100.0,
         Currency::USD,
-        "v2_archived_order",
+        "v2_superseded_order",
+        common_utils::date_time::now(),
+        None,
+    )
+    .await;
+    let untouched = create_staging_entry_for_v2_listing(
+        &profile_id,
+        &merchant_id,
+        client,
+        &token,
+        &account_id,
+        BalanceDirection::Credit,
+        100.0,
+        Currency::USD,
+        "v2_untouched_order",
         common_utils::date_time::now(),
         None,
     )
     .await;
 
     let void_response = client
-        .put(&format!("/staging_entries/{}/void", original_entry.id))
+        .put(&format!("/staging_entries/{}/void", superseded.id))
         .with_auth(&token)
         .json(&VoidStagingEntryRequest {
-            reason: Some("archived v2 list exclusion test".to_string()),
+            reason: Some("Supersede for v2 listing".to_string()),
         })
         .send()
         .await;
-
     assert_eq!(void_response.status(), 200);
-    let voided_entry: GetStagingEntryResponse = void_response.json().await.unwrap();
-    assert_eq!(voided_entry.status, ApiStagingEntryCoarseStatus::Void);
+    let voided: GetStagingEntryResponse = void_response.json().await.unwrap();
 
-    let archived_response = client
-        .get(&format!("/staging_entries/{}", original_entry.id))
-        .with_auth(&token)
-        .send()
-        .await;
+    VersionedStagingEntriesForV2Listing {
+        token,
+        superseded,
+        voided,
+        untouched,
+    }
+}
 
-    assert_eq!(archived_response.status(), 200);
-    let archived_entry: GetStagingEntryResponse = archived_response.json().await.unwrap();
-    assert_eq!(archived_entry.status, ApiStagingEntryCoarseStatus::Archived);
-
-    let page = list_staging_entries_v2(
-        &client,
-        &token,
+async fn list_staging_entries_v2_with_filters(
+    client: &crate::common::TestClient,
+    token: &str,
+    filters: ApiStagingEntryListFiltersV2,
+) -> StagingEntryListV2Page {
+    list_staging_entries_v2(
+        client,
+        token,
         list_staging_entries_v2_request(
-            ApiStagingEntryListFiltersV2::default(),
+            filters,
             StagingEntryListSortField::Id { id: None },
             Some(10),
             CursorDirection::Next,
             SortOrder::Desc,
         ),
     )
+    .await
+}
+
+fn sorted(mut ids: Vec<String>) -> Vec<String> {
+    ids.sort();
+    ids
+}
+
+#[actix_web::test]
+async fn test_list_staging_entries_v2_without_status_filter_includes_archived_versions() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let fixture = setup_versioned_staging_entries_for_v2_listing(&client).await;
+
+    let page = list_staging_entries_v2_with_filters(
+        &client,
+        &fixture.token,
+        ApiStagingEntryListFiltersV2::default(),
+    )
     .await;
 
-    let page_ids = staging_entry_ids(&page);
-    assert!(!page_ids.contains(&original_entry.id));
-    assert!(page_ids.contains(&voided_entry.id));
+    assert_eq!(
+        sorted(staging_entry_ids(&page)),
+        sorted(vec![
+            fixture.superseded.id.clone(),
+            fixture.voided.id.clone(),
+            fixture.untouched.id.clone(),
+        ])
+    );
+    let archived = page
+        .items
+        .iter()
+        .find(|item| item.id == fixture.superseded.id)
+        .unwrap();
+    assert_eq!(archived.status, ApiStagingEntryStatus::Archived);
+    assert_eq!(archived.discarded_status, Some(fixture.superseded.status));
+}
+
+#[actix_web::test]
+async fn test_list_staging_entries_v2_filters_archived_status() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let fixture = setup_versioned_staging_entries_for_v2_listing(&client).await;
+
+    let status_page = list_staging_entries_v2_with_filters(
+        &client,
+        &fixture.token,
+        ApiStagingEntryListFiltersV2 {
+            status: Some(vec![ApiStagingEntryStatus::Archived]),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    assert_eq!(staging_entry_ids(&status_page), vec![fixture.superseded.id]);
+}
+
+#[actix_web::test]
+async fn test_list_staging_entries_v2_non_archived_statuses_return_one_version_per_entry() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let fixture = setup_versioned_staging_entries_for_v2_listing(&client).await;
+
+    let page = list_staging_entries_v2_with_filters(
+        &client,
+        &fixture.token,
+        ApiStagingEntryListFiltersV2 {
+            status: Some(vec![
+                ApiStagingEntryStatus::Pending,
+                ApiStagingEntryStatus::NeedsManualReview(None),
+                ApiStagingEntryStatus::Processed,
+                ApiStagingEntryStatus::Void,
+            ]),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    assert_eq!(
+        sorted(staging_entry_ids(&page)),
+        sorted(vec![fixture.voided.id, fixture.untouched.id])
+    );
+}
+
+#[actix_web::test]
+async fn test_list_staging_entries_v2_staging_entry_id_filter_returns_full_history() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let fixture = setup_versioned_staging_entries_for_v2_listing(&client).await;
+
+    let page = list_staging_entries_v2(
+        &client,
+        &fixture.token,
+        list_staging_entries_v2_request(
+            ApiStagingEntryListFiltersV2 {
+                staging_entry_id: Some(fixture.superseded.staging_entry_id.clone()),
+                ..Default::default()
+            },
+            StagingEntryListSortField::Version { cursor_value: None },
+            Some(10),
+            CursorDirection::Next,
+            SortOrder::Asc,
+        ),
+    )
+    .await;
+
+    let history: Vec<_> = page
+        .items
+        .iter()
+        .map(|item| (item.version, item.id.clone(), item.status))
+        .collect();
+    assert_eq!(
+        history,
+        vec![
+            (
+                fixture.superseded.version,
+                fixture.superseded.id,
+                ApiStagingEntryStatus::Archived
+            ),
+            (
+                fixture.voided.version,
+                fixture.voided.id,
+                ApiStagingEntryStatus::Void
+            ),
+        ]
+    );
+}
+
+#[actix_web::test]
+async fn test_list_staging_entries_v2_paginates_by_version_cursor() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let fixture = setup_versioned_staging_entries_for_v2_listing(&client).await;
+    let history_filter = ApiStagingEntryListFiltersV2 {
+        staging_entry_id: Some(fixture.superseded.staging_entry_id.clone()),
+        ..Default::default()
+    };
+
+    let first_page = list_staging_entries_v2(
+        &client,
+        &fixture.token,
+        list_staging_entries_v2_request(
+            history_filter.clone(),
+            StagingEntryListSortField::Version { cursor_value: None },
+            Some(1),
+            CursorDirection::Next,
+            SortOrder::Desc,
+        ),
+    )
+    .await;
+    assert_eq!(
+        staging_entry_ids(&first_page),
+        vec![fixture.voided.id.clone()]
+    );
+    assert!(first_page.prev_cursor.is_none());
+
+    let second_page = list_staging_entries_v2(
+        &client,
+        &fixture.token,
+        list_staging_entries_v2_request(
+            history_filter.clone(),
+            first_page
+                .next_cursor
+                .expect("first page should include a next cursor"),
+            Some(1),
+            CursorDirection::Next,
+            SortOrder::Desc,
+        ),
+    )
+    .await;
+    assert_eq!(staging_entry_ids(&second_page), vec![fixture.superseded.id]);
+    assert!(second_page.next_cursor.is_none());
+
+    let previous_page = list_staging_entries_v2(
+        &client,
+        &fixture.token,
+        list_staging_entries_v2_request(
+            history_filter,
+            second_page
+                .prev_cursor
+                .expect("second page should include a previous cursor"),
+            Some(1),
+            CursorDirection::Previous,
+            SortOrder::Desc,
+        ),
+    )
+    .await;
+    assert_eq!(staging_entry_ids(&previous_page), vec![fixture.voided.id]);
 }
 
 #[actix_web::test]
@@ -1389,7 +1531,7 @@ async fn test_create_staging_entry(#[case] amount: f64, #[case] expected_status:
         assert_eq!(body.entry_type, BalanceDirection::Credit);
         assert_eq!(body.amount.value.0, amount);
         assert_eq!(body.amount.currency, Currency::USD);
-        assert_eq!(body.status, ApiStagingEntryCoarseStatus::Pending);
+        assert_eq!(body.status, ApiStagingEntryStatus::Pending);
         assert_eq!(
             body.processing_mode,
             StagingEntryProcessingMode::Transaction
@@ -2144,9 +2286,7 @@ async fn test_get_staging_entry_resolutions(
 
     assert_eq!(
         staging_entry.status,
-        DomainStagingEntryStatus::from(&target_data)
-            .to_api_response()
-            .coarse(),
+        DomainStagingEntryStatus::from(&target_data).to_api_response(),
         "Staging Entry status should be target status"
     );
 
@@ -2275,7 +2415,7 @@ async fn test_staging_entry_correction_validation(
     } else if expected_status == 200 {
         let updated_entry: GetStagingEntryResponse = response.json().await.unwrap();
         // Verify it created a new version with Edited status (shows as Pending)
-        assert_eq!(updated_entry.status, ApiStagingEntryCoarseStatus::Pending);
+        assert_eq!(updated_entry.status, ApiStagingEntryStatus::Pending);
         assert_eq!(updated_entry.amount.value.0, updated_amount);
         assert_ne!(updated_entry.id, staging_entry.id); // New version has different ID
         assert_eq!(
@@ -2385,7 +2525,7 @@ async fn test_update_staging_entry_amount_field() {
 
     assert_eq!(original_response.status(), 200);
     let original_entry: GetStagingEntryResponse = original_response.json().await.unwrap();
-    assert_eq!(original_entry.status, ApiStagingEntryCoarseStatus::Archived);
+    assert_eq!(original_entry.status, ApiStagingEntryStatus::Archived);
 }
 
 // Test updating multiple fields
@@ -2481,7 +2621,7 @@ async fn test_update_staging_entry_multiple_fields() {
     );
 
     // Verify versioning and status
-    assert_eq!(updated_entry.status, ApiStagingEntryCoarseStatus::Pending); // Edited entries show as Pending
+    assert_eq!(updated_entry.status, ApiStagingEntryStatus::Pending); // Edited entries show as Pending
     assert_eq!(updated_entry.version, staging_entry.version + 1);
     assert_eq!(
         updated_entry.staging_entry_id,
@@ -2733,7 +2873,7 @@ async fn test_staging_entry_update_workflow() {
     // Verify NeedsManualReview state
     assert_eq!(
         staging_entry.status,
-        ApiStagingEntryCoarseStatus::NeedsManualReview
+        ApiStagingEntryStatus::NeedsManualReview(Some(StagingEntryManualReviewData::NoRulesFound))
     );
     assert_eq!(staging_entry.version, 2);
 
@@ -2766,7 +2906,7 @@ async fn test_staging_entry_update_workflow() {
     let updated_entry: GetStagingEntryResponse = update_response.json().await.unwrap();
 
     // Step 3: Verify the updated entry
-    assert_eq!(updated_entry.status, ApiStagingEntryCoarseStatus::Pending); // Edited entries show as Pending
+    assert_eq!(updated_entry.status, ApiStagingEntryStatus::Pending); // Edited entries show as Pending
     assert_eq!(updated_entry.amount.value.0, 999.99);
     assert_eq!(updated_entry.version, staging_entry.version + 1); // Version incremented
     assert_ne!(updated_entry.id, staging_entry.id); // New version
@@ -2791,7 +2931,7 @@ async fn test_staging_entry_update_workflow() {
 
     assert_eq!(original_response.status(), 200);
     let original_entry: GetStagingEntryResponse = original_response.json().await.unwrap();
-    assert_eq!(original_entry.status, ApiStagingEntryCoarseStatus::Archived);
+    assert_eq!(original_entry.status, ApiStagingEntryStatus::Archived);
 
     // Step 5: Verify both entries show up in the list
     let list_response = client

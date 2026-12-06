@@ -3,7 +3,7 @@
 
 use rstest::rstest;
 
-use api_models::{staging_entry::ApiStagingEntryCoarseStatus, transaction::ApiTransactionStatus};
+use api_models::{staging_entry::ApiStagingEntryStatus, transaction::ApiTransactionStatus};
 use common_enums::{BalanceDirection, EntryStatus, SearchGroupStatus, StagingEntryProcessingMode};
 use common_types::{
     recon_rule::strategies::one_to_one_strategy::SourceAccumulationMode,
@@ -52,7 +52,7 @@ fn expected(
     balances: Vec<ExpectedAccountBalances>,
 ) -> ReconTestEntryExpectedResultBuilder {
     ReconTestEntryExpectedResultBuilder::new()
-        .expected_staging_entry_status(ApiStagingEntryCoarseStatus::Processed)
+        .expected_staging_entry_status(ApiStagingEntryStatus::Processed)
         .expected_entries_data(entries)
         .expected_transaction_status(status)
         .expected_transaction_version(version)
