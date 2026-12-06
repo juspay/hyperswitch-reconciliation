@@ -1,14 +1,22 @@
-use api_models::recon_engine::{ProcessorStatusResponse, ReconTriggerResponse};
-use common_enums::{DieselStagingEntryStatus, ReconProcessorStatus};
+use std::time::Duration;
+
+use api_models::recon_engine::{
+    ProcessorStatusRequest, ProcessorStatusResponse, ReconTriggerResponse,
+};
+use common_enums::{DieselStagingEntryStatus, ReconProcessingMode};
 use common_types::staging_entry::status::DomainStagingEntryStatus;
+use error_stack::ResultExt;
 use recon_env::logging;
-use tokio::sync::watch;
 
 use crate::{
-    domain::recon_engine::process_staging_entry_core_v2,
+    domain::recon_engine::{
+        lane_scheduler::LaneScheduler, lane_work::StagingEntryLaneWork,
+        process_staging_entry_core_v2, processor_settings::ProcessorSwitches,
+    },
     errors::{conversions::StorageErrorExt, recon_engine::ReconEngineResponse, ReconEngineError},
     routes::AppState,
     types::ApplicationResponse,
+    utils::recon_engine::{duration_from_millis, whole_millis},
 };
 
 pub async fn process_staging_entry(
@@ -67,12 +75,31 @@ pub async fn process_duplicate_staging_entry(
 
 pub async fn set_processor_status(
     state: AppState,
-    status: ReconProcessorStatus,
+    request: ProcessorStatusRequest,
 ) -> ReconEngineResponse<()> {
-    state
-        .recon_processor_status
-        .send(status)
-        .map_err(|_| ReconEngineError::InternalServerError)?;
+    state.recon_processor_settings.send_modify(|settings| {
+        if let Some(status) = request.status {
+            settings.status = status;
+        }
+        if let Some(processing_mode) = request.processing_mode {
+            settings.processing_mode = processing_mode;
+        }
+        if let Some(max_active_lanes) = request.max_active_lanes {
+            settings.max_active_lanes = usize::from(max_active_lanes.get());
+        }
+        if let Some(idle_poll_interval) = request.idle_poll_interval_ms {
+            settings.idle_poll_interval = duration_from_millis(idle_poll_interval);
+        }
+        if let Some(discovery_interval) = request.discovery_interval_ms {
+            settings.discovery_interval = duration_from_millis(discovery_interval);
+        }
+        if let Some(min_discovery_gap) = request.min_discovery_gap_ms {
+            settings.min_discovery_gap = duration_from_millis(min_discovery_gap);
+        }
+        if let Some(lane_turn_budget) = request.lane_turn_budget_ms {
+            settings.lane_turn_budget = duration_from_millis(lane_turn_budget);
+        }
+    });
 
     Ok(ApplicationResponse::StatusOk)
 }
@@ -80,82 +107,91 @@ pub async fn set_processor_status(
 pub async fn get_processor_status(
     state: &AppState,
 ) -> ReconEngineResponse<ProcessorStatusResponse> {
-    let current_status = *state.recon_processor_status.borrow();
+    let settings = *state.recon_processor_settings.borrow();
+    let max_active_lanes = u16::try_from(settings.max_active_lanes)
+        .change_context(ReconEngineError::InternalServerError)?;
 
     Ok(ApplicationResponse::json(ProcessorStatusResponse {
-        status: current_status,
+        status: settings.status,
+        processing_mode: settings.processing_mode,
+        max_active_lanes,
+        idle_poll_interval_ms: whole_millis(settings.idle_poll_interval)?,
+        discovery_interval_ms: whole_millis(settings.discovery_interval)?,
+        min_discovery_gap_ms: whole_millis(settings.min_discovery_gap)?,
+        lane_turn_budget_ms: whole_millis(settings.lane_turn_budget)?,
     }))
 }
 
-pub async fn recon_processor_v2(
-    state: AppState,
-    mut status: watch::Receiver<ReconProcessorStatus>,
-) {
+pub async fn recon_processor_v2(state: AppState, mut switches: ProcessorSwitches) {
     logging::info!("Recon processor task started");
 
-    const BATCH_SIZE: u16 = 1; // Keep 1 for now due to transaction/confirmation race safety
-
     loop {
-        let current_status = *status.borrow_and_update();
-
-        match current_status {
-            ReconProcessorStatus::Running => {
-                logging::info!("Recon processor is running...");
-                // Reduced batch size to 1 to prevent race conditions between transaction and confirmation processing
-                // When both are processed concurrently, confirmations may not find expected entries created by transactions
-                match state
-                    .store
-                    .list_all_staging_entries(Some(DieselStagingEntryStatus::Pending), BATCH_SIZE)
-                    .await
-                {
-                    Ok(staging_entries) if staging_entries.is_empty() => {
-                        logging::info!("No pending staging entries to process, sleeping...");
-                        // Wait a bit before next iteration if empty
-                        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
-                    }
-                    Ok(staging_entries) => {
-                        logging::info!("Found {} pending staging entries", staging_entries.len());
-
-                        // Process each staging entry individually
-                        let futures: Vec<_> = staging_entries
-                            .into_iter()
-                            .map(|staging_entry| {
-                                let state_clone = state.clone();
-                                async move {
-                                    Box::pin(async move {
-                                        process_staging_entry_core_v2(
-                                            &state_clone,
-                                            staging_entry,
-                                            true,
-                                        )
-                                        .await
-                                    })
-                                    .await
-                                }
-                            })
-                            .collect();
-
-                        // Wait for all entries to complete
-                        futures::future::join_all(futures).await;
-                    }
-                    Err(e) => {
-                        logging::error!("Failed to list staging entries: {}", e);
-                        // Wait a bit before next iteration if error
-                        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
-                    }
-                }
+        if !switches.is_running() {
+            logging::info!("Recon processor is stopped, waiting for status change...");
+            if switches.wait_for_change().await.is_err() {
+                logging::error!("Recon processor channel closed, exiting");
+                break;
             }
-            ReconProcessorStatus::Stopped => {
-                logging::info!("Recon processor is stopped, waiting for status change...");
+            continue;
+        }
 
-                // Wait for the status to change
-                if status.changed().await.is_err() {
-                    logging::error!("Recon processor channel closed, exiting");
-                    break;
-                }
+        let settings = switches.current();
+        match settings.processing_mode {
+            ReconProcessingMode::Global => {
+                process_oldest_pending_staging_entry(&state, settings.idle_poll_interval).await;
+            }
+            ReconProcessingMode::Lanes => {
+                logging::info!("Recon processor is running in lanes mode");
+                LaneScheduler::new(StagingEntryLaneWork::new(state.clone()), switches.clone())
+                    .run_while_lanes_are_enabled()
+                    .await;
             }
         }
     }
 
     logging::info!("Recon processor task exiting");
+}
+
+async fn process_oldest_pending_staging_entry(state: &AppState, idle_poll_interval: Duration) {
+    const BATCH_SIZE: u16 = 1; // Keep 1 for now due to transaction/confirmation race safety
+
+    logging::info!("Recon processor is running...");
+    // Reduced batch size to 1 to prevent race conditions between transaction and confirmation processing
+    // When both are processed concurrently, confirmations may not find expected entries created by transactions
+    match state
+        .store
+        .list_all_staging_entries(Some(DieselStagingEntryStatus::Pending), BATCH_SIZE)
+        .await
+    {
+        Ok(staging_entries) if staging_entries.is_empty() => {
+            logging::info!("No pending staging entries to process, sleeping...");
+            // Wait a bit before next iteration if empty
+            tokio::time::sleep(idle_poll_interval).await;
+        }
+        Ok(staging_entries) => {
+            logging::info!("Found {} pending staging entries", staging_entries.len());
+
+            // Process each staging entry individually
+            let futures: Vec<_> = staging_entries
+                .into_iter()
+                .map(|staging_entry| {
+                    let state_clone = state.clone();
+                    async move {
+                        Box::pin(async move {
+                            process_staging_entry_core_v2(&state_clone, staging_entry, true).await
+                        })
+                        .await
+                    }
+                })
+                .collect();
+
+            // Wait for all entries to complete
+            futures::future::join_all(futures).await;
+        }
+        Err(e) => {
+            logging::error!("Failed to list staging entries: {}", e);
+            // Wait a bit before next iteration if error
+            tokio::time::sleep(idle_poll_interval).await;
+        }
+    }
 }

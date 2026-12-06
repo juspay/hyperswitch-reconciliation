@@ -1,0 +1,6 @@
+# Tests that run the background processor take every test slot, so nothing else runs
+# beside them: the processor consumes every pending staging entry in the shared test
+# database, including entries another test is about to process itself.
+[[profile.default.overrides]]
+filter = 'test(api::background_processor_test::)'
+threads-required = 'num-test-threads'

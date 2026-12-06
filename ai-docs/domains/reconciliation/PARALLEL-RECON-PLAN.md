@@ -15,8 +15,8 @@ This document records the agreed scope and direction. Proposed scheduler details
 | 1. Sequential characterization tests | Committed as `e264a40`: `test(recon-engine): Add sequential balance characterization baselines` |
 | 2. Aggregated account-balance persistence | Reviewed and committed as `171a808`, using application-ordered additive updates; re-ported onto `main`'s read/write connection split in merge `5f48bdb` (2026-12-06). See the Stage 2 section for the final design. |
 | 3. Lane model | Reviewed and committed 2026-12-06 as `feat(recon-engine): Add lane model for partitioning reconciliation inputs`. Lanes are built from `recon_rule_account` only; the strategy cross-check was dropped. |
-| 4. Database-backed scheduler, concurrency one | Approved to start 2026-12-06; design under review, no code yet. |
-| 5. Concurrency tests and bounded parallel execution | Not started; requires approval after Stage 4. |
+| 4. Lane scheduler behind a runtime setting | Committed 2026-12-07 as `feat(recon-engine): Add lane scheduler behind a runtime processing mode`. Defaults to the old global mode with one active lane. To be tested in an environment before Stage 5. |
+| 5. Concurrency evidence | Not started; requires approval after Stage 4. No new mechanism: the Stage 4 scheduler already honours a limit above one. |
 
 The last completed Stage 1 verification ran **93 reconciliation-framework tests, all passing**, plus formatting and whitespace checks. Stage 2 verification results are recorded in the Stage 2 section below.
 
@@ -24,8 +24,8 @@ Before this work, the branch's background processors used a global queue with `B
 
 ## Operating Assumptions
 
-- Exactly **one reconciliation application process** runs the processors. Distributed ownership, leases, and multi-process worker coordination are out of scope.
-- Rule, transformation, and linking configuration stays unchanged while processing runs.
+- Exactly **one reconciliation application process** runs the processors. Distributed ownership, leases, and multi-process worker coordination are out of scope. "One input in flight per lane" is enforced only in that process's memory.
+- Transformation and linking configuration stays unchanged while processing runs. Rule changes during lane processing are handled as described under Stage 4, down to one input in flight per affected lane.
 - `recon_rule_account` rows are in sync with each rule's strategy. The lane plan is built from those rows alone. The rule update path does not re-sync them when a strategy's accounts change; fixing that is a separate change.
 - Operators do not perform manual reconciliation, direct processing, force processing, void/post, or other manual mutations concurrently with background processing.
 - Existing linking timing and arrival-order limitations are accepted for this implementation.
@@ -160,8 +160,8 @@ Known limitation of the evidence: the HTTP test harness cannot inject a database
 
 Computes the partitioning only. It does not read staging entries, schedule, or execute anything, and nothing in production calls it yet.
 
-- `crates/recon/src/domain/recon_engine/lanes.rs`: `LaneRole` (`Source` or `Target`, converted from a staging entry's processing mode and from a mapping row's account type), `LaneKey` (account ID plus role), `Lane` (an ID and its set of keys; a lane is defined by its keys alone), `ProfileLanePlan::build` (union-find over keys, each rule joins all of its keys, lanes numbered by smallest key so the plan is deterministic), `lane_for(account_id, role) -> Option<LaneId>`, and `load_profile_lane_plan(store, profile_id)`.
-- New read query `ReconRuleAccount::list_by_rule_ids`, exposed as `list_recon_rule_accounts_by_rule_ids`.
+- `crates/recon/src/domain/recon_engine/lanes.rs`: `LaneRole` (`Source` or `Target`, converted from a staging entry's processing mode and from a mapping row's account type), `LaneKey` (account ID plus role), `Lane` (its set of keys, nothing else), `ProfileLanePlan::build` (each rule's keys are merged with every existing group they share a key with; lanes are ordered by smallest key so the plan is deterministic), `lane_for(account_id, role) -> Option<&Lane>`, and `load_profile_lane_plan(store, profile_id)`.
+- New read query `ReconRuleAccount::list_by_profile_id` (the mapping rows joined to their rules on the profile), exposed as `list_recon_rule_accounts_by_profile_id`. A profile's plan is loaded with this one query.
 
 Simplifications agreed during review: lanes do not carry rule IDs, no strategy parsing, no validation step or error type, and therefore no sequential fallback for an invalid plan in Stage 4. The only failure when loading a plan is a database error.
 
@@ -170,35 +170,91 @@ Simplifications agreed during review: lanes do not carry rule IDs, no strategy p
 - `just test -p recon -p diesel_models --test-threads 2 --no-fail-fast lanes:: api::lane_plan_test api::recon_engine_test:: api::recon_rule_test account_balance`: **165 passed, 0 failed**. Includes 12 lane unit tests (re-run after the `LaneRole` change) (shared source, shared target, transitivity, cross-mode separation, two- and three-rule cycles, one-to-many, lookup, determinism, partition property, empty profile) and 2 database-backed tests (plan from API-created rules with profile isolation, empty profile).
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets`, `git diff --check`: clean.
 
-## Stage 4 — Database-Backed Scheduler, Concurrency One
+## Stage 4 — Lane Scheduler Behind a Runtime Switch
 
-PostgreSQL pending staging entries remain the durable queue; do not load the entire backlog into an in-memory work list.
+The design below replaced the earlier proposal (bounded discovery pages, cached profile plans, a fixed concurrency of one) during review.
 
-Proposed scheduling behavior:
+### Runtime settings
 
-- Discover pending routing keys in bounded pages and lazily build complete plans for the profiles encountered.
-- Bound ready-lane state, cached profile plans, and in-flight work; do not schedule from an incomplete profile graph.
-- Select a lane's oldest pending input using `(created_at, id)` as the stable order.
-- Keep one input in flight per lane; track busy lanes explicitly.
-- Include orphan/no-rule work, fair rediscovery, and draining when processing is stopped.
-- Start with global concurrency **one**, retaining the existing processing core and failure handling.
+One in-memory settings value (`recon_engine::processor_settings`), reset to its defaults on restart. Read and changed through the existing `GET`/`POST /recon_engine/processor/status`; the request changes only the fields it carries.
 
-Discovery/page/cache sizes and the exact fairness policy are reviewable implementation details, not fixed requirements copied from the old prototype.
+| Setting | Default | Meaning |
+|---|---|---|
+| `status` | `stopped` | Unchanged from before. |
+| `processing_mode` | `global` | `global` is the previous loop, kept as it was. `lanes` runs the lane scheduler. |
+| `max_active_lanes` | `1` | How many lanes are worked at once in `lanes` mode. At least one. |
+| `idle_poll_interval_ms` | `5000` | `global` mode: pause after finding nothing pending. |
+| `discovery_interval_ms` | `5000` | `lanes` mode: newly active lanes are noticed at least this often. |
+| `min_discovery_gap_ms` | `1000` | `lanes` mode: shortest pause between discoveries when a slot is free and nothing waits. |
+| `lane_turn_budget_ms` | `5000` | `lanes` mode: how long a lane works before giving a waiting lane its slot. |
 
-## Stage 5 — Bounded Parallel Execution
+Switching back to `global`, stopping, or lowering the limit never interrupts an input: turns in progress finish their current input and nothing new is started. Timings are settings, not config, so they can be tuned live and tests set them small in the same request that starts the processor.
 
-Only after the sequential scheduler is accepted, enable a configurable bounded number of concurrent lanes.
+### Queries and indexes
 
-Required evidence includes:
+Neither query's cost depends on the size of the backlog or of the table's history.
 
-- Independent lanes overlap while each individual lane remains sequential.
-- Same-role account overlap is serialized by lane membership.
-- Cross-role physical-account overlap preserves all balance components without account-lock-order deadlocks.
-- Shared tolerance accounts are safe for balance persistence even though they need not define reconciliation dependencies.
-- Failures, orphan inputs, backlog discovery, fairness, stop/drain behavior, and bounded scheduler memory remain correct.
+- **Accounts with pending work**: `status = 'pending' AND account_id > :after ORDER BY account_id LIMIT 1`, repeated with the previous result. One index seek per account.
+- **Oldest pending entry of a key**: `status = 'pending' AND account_id = :a AND processing_mode = :m ORDER BY created_at LIMIT 1`. One index seek. A lane's next input is the earliest of its keys' heads, compared in the application. Order is by `created_at` only, as in the global mode; entries sharing a timestamp have no defined order.
+- `idx_staging_entry_pending_lane` on `staging_entry (account_id, processing_mode, created_at) WHERE status = 'pending'` serves both. It holds only pending rows, about 60 bytes each.
+- `idx_recon_rule_account_rule_id` on `recon_rule_account (rule_id)` serves the Stage 3 plan loader.
+
+Both indexes are built `CONCURRENTLY` in their own non-transactional migrations.
+
+### Scheduler
+
+Three small modules, with no abstraction that exists only for tests:
+
+- `recon_engine::lane_queue`: `LaneQueue`, a plain struct holding the lanes of the latest discovery (the current lanes), which lanes wait for a turn and which are taking one. It decides which lane starts next within the limit and where a lane goes when its turn ends.
+- `recon_engine::lane_work`: `StagingEntryLaneWork`, which finds lanes with pending entries (the account walk plus each profile's lane plan; a key no rule covers is a lane of its own, so such inputs still reach the no-rule manual-review outcome) and processes a lane's oldest pending entry through the unchanged `process_staging_entry_core_v2`.
+- `recon_engine::lane_scheduler`: the loop. Discover if due, start turns for waiting lanes, wait for a turn to end, a setting to change, or the minimum discovery gap.
+
+A turn is one lane processing its own inputs one after another until nothing is pending or its budget is used up, after which it goes to the back of the queue. A lane therefore never has two inputs in flight. A turn that fails (lookup or processing error, or a panic) ends, and the lane is found again by the next discovery, which spaces out retries. Discovery never pauses lanes that are being worked.
+
+### Rule changes while lanes are running
+
+Rules can be created or updated at any time, which can change the shape of lanes that are waiting or being worked. A lane is identified by its keys alone, so a lane is unaffected exactly when the next discovery returns a lane with the same keys. No rule or profile ID is stored on a lane.
+
+- **The waiting list follows the latest discovery.** Waiting lanes that are still current keep their place, the others are removed, and newly discovered lanes join at the back. A discovered lane sharing a key with a turn in progress is left out until that turn has ended.
+- **A turn in progress is never redefined or interrupted mid-input.** Between inputs it checks whether its lane is still current and ends if not. Such a lane is dropped instead of requeued, and the next discovery brings its new shape.
+- **Rule create and update signal the scheduler.** They bump `rule_change_count` in the processor settings, which wakes the scheduler and makes discovery due (subject to the minimum discovery gap), so the change is not noticed only at the next interval. A change that touches no known lane costs one extra discovery and disturbs nothing.
+
+What remains: an input already in flight when a rule changes finishes under the rule it read. Two lanes that a new rule has just joined can therefore each have one input in flight at the same time. Global mode has the same per-input property. Closing it would require rule writes to wait for the processor.
+
+The lane code needs no change when the rule update path is fixed to re-sync `recon_rule_account`: it reads those rows fresh at every discovery. That fix must write the strategy and the rows in one database transaction.
+
+### Behaviour differences in `lanes` mode
+
+- Inputs are ordered within a lane, and lanes take turns. Global creation order across lanes is not preserved; this is the accepted linking limitation described above.
+- An input that fails before reaching manual review stays pending in both modes. In `global` mode it blocks the queue and is retried immediately; in `lanes` mode it blocks only its lane and is retried after the next discovery.
+
+### Stage 4 verification (2026-12-07)
+
+- `just test --workspace --test-threads 4 --no-fail-fast`: **1264 passed, 0 failed**.
+  - 11 `lane_queue` tests as plain function calls: turn order, the limit, lowering the limit, requeue at the back, forgetting an empty lane, no double queueing, waiting lanes keeping their place, a waiting lane that is no longer discovered, a waiting lane replaced by its new shape, a lane dropped after a rule change during its turn, the free-slot condition.
+  - 12 `lanes` and 2 `lane_work` unit tests, 2 lane plan database tests, 6 database tests for the status endpoint and the two queries.
+  - 5 `background_processor_test` tests that run the real processor against the test database: lanes mode processes accounts with and without a rule, stopping leaves the rest pending until restarted, switching to global mid-run loses no entry, a lane over its turn budget lets a waiting lane in, a rule created mid-run strands no entry.
+- `EXPLAIN` on both lane queries shows an index scan on `idx_staging_entry_pending_lane`.
+- `cargo fmt --all`, `cargo clippy --workspace --all-targets`, `git diff --check`: clean.
+
+How the processor tests stay isolated on the shared database:
+
+- `.config/nextest.toml` gives every test in `api::background_processor_test` all test slots, so nothing runs beside it.
+- Each of them first runs the processor in `global` mode until nothing is pending, so entries left by earlier tests are in a terminal state before the test creates its own. Measured after a full suite run: 132 leftover entries on 66 accounts drained in 1.5 seconds, none stuck.
+
+Not covered: the reconciliation baselines run through the direct processing endpoint, not through the background processor. The processor calls the same `process_staging_entry_core_v2`, so per-input outcomes are covered by those baselines. A failing input on demand cannot be produced through the real path, so the retry-after-failure path is covered only by reading.
+
+## Stage 5 — Concurrency Evidence
+
+No new mechanism. With `max_active_lanes` above one, show against a real database:
+
+- Independent lanes overlap while each lane stays sequential.
+- Cross-role physical-account overlap, including cyclic rule graphs, preserves all balance components with no deadlock and no input sent to manual review with an internal error.
+- Shared tolerance accounts are safe for balance persistence.
+- A slow lane does not delay others; stop and mode switches drain cleanly under load.
 - Linking remains globally sequential; accepted ambiguity/order limitations remain explicit.
 
-Compare parallel results with the sequential characterization at the lane boundary, not with an invented global ordering across independent lanes.
+Compare parallel results with the sequential characterization at the lane boundary, not with an invented global ordering across independent lanes. These tests run the background processor, so they belong in `api::background_processor_test`, which runs on its own and starts from a drained database.
 
 ## Verification and Checkpoints
 

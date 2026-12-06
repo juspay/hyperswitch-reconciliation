@@ -15,9 +15,9 @@ pub trait ReconRuleAccountReadInterface {
         account_type: ReconRuleAccountType,
     ) -> StorageResult<Vec<ReconRuleAccount>>;
 
-    async fn list_recon_rule_accounts_by_rule_ids(
+    async fn list_recon_rule_accounts_by_profile_id(
         &self,
-        rule_ids: Vec<String>,
+        profile_id: &str,
     ) -> StorageResult<Vec<ReconRuleAccount>>;
 }
 
@@ -40,12 +40,12 @@ impl ReconRuleAccountReadInterface for Store {
         ReconRuleAccount::list_by_account_id_and_account_type(&conn, account_id, account_type).await
     }
 
-    async fn list_recon_rule_accounts_by_rule_ids(
+    async fn list_recon_rule_accounts_by_profile_id(
         &self,
-        rule_ids: Vec<String>,
+        profile_id: &str,
     ) -> StorageResult<Vec<ReconRuleAccount>> {
         let conn = self.read_conn().await?;
-        ReconRuleAccount::list_by_rule_ids(&conn, rule_ids).await
+        ReconRuleAccount::list_by_profile_id(&conn, profile_id).await
     }
 }
 

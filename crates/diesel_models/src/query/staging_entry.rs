@@ -1,6 +1,8 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use bigdecimal::BigDecimal;
-use common_enums::{BalanceDirection, Currency, DieselStagingEntryStatus};
+use common_enums::{
+    BalanceDirection, Currency, DieselStagingEntryStatus, StagingEntryProcessingMode,
+};
 use common_types::{
     date_time::TimeRange,
     pagination::{CursorDirection, PaginationQuery},
@@ -28,8 +30,9 @@ use crate::{
         transformation_config,
     },
     staging_entry::{
-        StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage, StagingEntryNew,
-        StagingEntryOverviewRow, StagingEntryUpdateInternal,
+        AccountWithPendingStagingEntries, StagingEntry, StagingEntryAccountView,
+        StagingEntryAccountViewPage, StagingEntryNew, StagingEntryOverviewRow,
+        StagingEntryUpdateInternal,
     },
     transformation_config::TransformationConfig,
     StorageResult,
@@ -362,6 +365,66 @@ impl StagingEntry {
         .await
         .change_context(errors::DatabaseError::Others)
         .attach_with(|| "Error while listing all staging entries".to_string())
+    }
+
+    /// The account with pending entries that comes after `after_account_id` in account
+    /// ID order. Calling it repeatedly with the previous result visits every such account
+    /// once, at the cost of one index seek each, however many entries are pending.
+    pub async fn find_next_account_with_pending_entries(
+        conn: &impl ReadConnection,
+        after_account_id: &str,
+    ) -> StorageResult<Option<AccountWithPendingStagingEntries>> {
+        let query = dsl::staging_entry
+            .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
+            .filter(dsl::account_id.gt(after_account_id.to_owned()))
+            .order(dsl::account_id.asc())
+            .select((dsl::profile_id, dsl::account_id))
+            .limit(1);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        let next_accounts: Vec<AccountWithPendingStagingEntries> =
+            generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
+                query.get_results_async(conn.inner()),
+                generics::db_metrics::DatabaseOperation::Filter,
+            )
+            .await
+            .change_context(errors::DatabaseError::Others)
+            .attach_with(|| {
+                format!("Error while finding the account with pending staging entries after {after_account_id}")
+            })?;
+
+        Ok(next_accounts.into_iter().next())
+    }
+
+    pub async fn find_oldest_pending_by_account_and_processing_mode(
+        conn: &impl ReadConnection,
+        account_id: &str,
+        processing_mode: StagingEntryProcessingMode,
+    ) -> StorageResult<Option<Self>> {
+        let query = dsl::staging_entry
+            .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
+            .filter(dsl::account_id.eq(account_id.to_owned()))
+            .filter(dsl::processing_mode.eq(processing_mode))
+            .order(dsl::created_at.asc())
+            .limit(1);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        let oldest_entries: Vec<Self> =
+            generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
+                query.get_results_async(conn.inner()),
+                generics::db_metrics::DatabaseOperation::Filter,
+            )
+            .await
+            .change_context(errors::DatabaseError::Others)
+            .attach_with(|| {
+                format!(
+                    "Error while finding the oldest pending staging entry of account {account_id}"
+                )
+            })?;
+
+        Ok(oldest_entries.into_iter().next())
     }
 
     pub async fn count_pending_by_profile(

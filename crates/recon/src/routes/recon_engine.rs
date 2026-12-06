@@ -94,7 +94,7 @@ pub async fn process_duplicate_staging_entry(
     path = "/recon_engine/processor/status",
     tag = "Recon Engine",
     responses(
-        (status = 200, description = "Current processor status", body = ProcessorStatusResponse),
+        (status = 200, description = "Current processor status and lane processing settings", body = ProcessorStatusResponse),
         (status = 500, description = "Internal server error"),
     ),
     security(("ApiKey" = [])),
@@ -115,8 +115,8 @@ pub async fn get_processor_status(
     tag = "Recon Engine",
     request_body = ProcessorStatusRequest,
     responses(
-        (status = 200, description = "Processor status updated"),
-        (status = 400, description = "Invalid status value"),
+        (status = 200, description = "Processor status and lane processing settings updated"),
+        (status = 400, description = "Invalid status, processing mode or lane limit"),
         (status = 500, description = "Internal server error"),
     ),
     security(("ApiKey" = [])),
@@ -127,7 +127,7 @@ pub async fn set_processor_status(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
-        core::recon_engine::set_processor_status(state, req.status).await
+        core::recon_engine::set_processor_status(state, req.into_inner()).await
     })
     .await
 }

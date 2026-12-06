@@ -13,7 +13,6 @@ use diesel_models::{
     query::account_balance::AccountBalanceAccumulator,
 };
 use pretty_assertions::assert_eq;
-use storage_impl::Store;
 
 use crate::{
     api::account_test::create_test_account,
@@ -52,12 +51,6 @@ async fn balance_components(
     ]
 }
 
-async fn store_for(app: &TestApp) -> Store {
-    Store::new(&app.config.database.get_inner().clone().into())
-        .await
-        .expect("test database store")
-}
-
 #[tokio::test]
 async fn flush_applies_net_delta_additively_in_one_update() {
     let app = TestApp::new().await;
@@ -67,7 +60,7 @@ async fn flush_applies_net_delta_additively_in_one_update() {
         create_test_account(&client, &token, "net-delta", BalanceDirection::Credit).await;
     let before = balance_components(&client, &token, &account_id).await;
 
-    let store = store_for(&app).await;
+    let store = app.store().await;
     let conn = store.write_conn().await.expect("connection");
     let flushed_account_id = account_id.clone();
     conn.transaction(|conn| async move {
@@ -121,7 +114,7 @@ async fn flush_rolls_back_the_whole_transaction_when_an_account_is_missing() {
         create_test_account(&client, &token, "rollback", BalanceDirection::Credit).await;
     let before = balance_components(&client, &token, &account_id).await;
 
-    let store = store_for(&app).await;
+    let store = app.store().await;
     let conn = store.write_conn().await.expect("connection");
     let flushed_account_id = account_id.clone();
     let result: Result<(), DatabaseError> = conn
@@ -171,7 +164,7 @@ async fn flush_updates_every_touched_account_even_when_its_net_delta_is_zero() {
         create_test_account(&client, &token, "net-zero", BalanceDirection::Credit).await;
     let before = balance_components(&client, &token, &account_id).await;
 
-    let store = store_for(&app).await;
+    let store = app.store().await;
     let conn = store.write_conn().await.expect("connection");
     let flushed_account_id = account_id.clone();
     let result: Result<(), DatabaseError> = conn

@@ -7,7 +7,6 @@
 use common_enums::{BalanceDirection, StagingEntryProcessingMode};
 use pretty_assertions::assert_eq;
 use recon::domain::recon_engine::lanes::load_profile_lane_plan;
-use storage_impl::Store;
 
 use crate::{
     api::{
@@ -18,14 +17,8 @@ use crate::{
     common::{TestApp, TestClient},
 };
 
-async fn store_for(app: &TestApp) -> Store {
-    Store::new(&app.config.database.get_inner().clone().into())
-        .await
-        .expect("test database store")
-}
-
 /// Creates a one-to-one rule.
-async fn single_single_rule(
+pub async fn single_single_rule(
     client: &TestClient,
     token: &str,
     source_account_id: &str,
@@ -71,7 +64,7 @@ async fn plan_loaded_from_created_rules_groups_by_account_and_mode_within_one_pr
         create_test_account(&client, &other_token, "other-b", BalanceDirection::Credit).await;
     single_single_rule(&client, &other_token, &other_source, &other_target).await;
 
-    let store = store_for(&app).await;
+    let store = app.store().await;
     let plan = load_profile_lane_plan(&store, &profile_id)
         .await
         .expect("lane plan");
@@ -79,7 +72,6 @@ async fn plan_loaded_from_created_rules_groups_by_account_and_mode_within_one_pr
     let transaction = StagingEntryProcessingMode::Transaction;
     let confirmation = StagingEntryProcessingMode::Confirmation;
 
-    assert_eq!(plan.profile_id(), profile_id);
     assert_eq!(plan.lanes().len(), 2);
 
     let shared_source_lane = plan.lane_for(&a, transaction).expect("lane of A as source");
@@ -114,7 +106,7 @@ async fn profile_without_rules_has_an_empty_plan() {
     let account =
         create_test_account(&client, &token, "lane-unused", BalanceDirection::Credit).await;
 
-    let store = store_for(&app).await;
+    let store = app.store().await;
     let plan = load_profile_lane_plan(&store, &profile_id)
         .await
         .expect("lane plan");

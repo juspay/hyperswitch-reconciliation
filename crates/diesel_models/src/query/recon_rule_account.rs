@@ -9,7 +9,10 @@ use crate::{
     errors,
     query::generics,
     recon_rule_account::{ReconRuleAccount, ReconRuleAccountNew},
-    schema::recon_rule_account::{self, dsl},
+    schema::{
+        recon_rule,
+        recon_rule_account::{self, dsl},
+    },
     StorageResult,
 };
 
@@ -44,15 +47,16 @@ impl ReconRuleAccount {
         })
     }
 
-    /// All account mappings of the given rules, in a stable order.
-    pub async fn list_by_rule_ids(
+    /// The account mappings of every rule of a profile, in a stable order.
+    pub async fn list_by_profile_id(
         conn: &impl ReadConnection,
-        rule_ids: Vec<String>,
+        profile_id: &str,
     ) -> StorageResult<Vec<Self>> {
-        let rule_count = rule_ids.len();
         let query = dsl::recon_rule_account
-            .filter(dsl::rule_id.eq_any(rule_ids))
-            .order((dsl::rule_id.asc(), dsl::id.asc()));
+            .inner_join(recon_rule::table.on(recon_rule::id.eq(dsl::rule_id)))
+            .filter(recon_rule::profile_id.eq(profile_id.to_owned()))
+            .order((dsl::rule_id.asc(), dsl::id.asc()))
+            .select(recon_rule_account::all_columns);
 
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
@@ -62,6 +66,8 @@ impl ReconRuleAccount {
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_with(|| format!("Error while listing recon rule accounts for {rule_count} rules"))
+        .attach_with(|| {
+            format!("Error while listing recon rule accounts for profile_id: {profile_id}")
+        })
     }
 }

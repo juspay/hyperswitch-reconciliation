@@ -140,6 +140,10 @@ pub async fn update_recon_rule(
         updated_rule
     };
 
+    state
+        .recon_processor_settings
+        .send_modify(|settings| settings.note_rule_change());
+
     Ok(ApplicationResponse::json(updated_rule.to_api_response_v2()))
 }
 
@@ -190,6 +194,10 @@ pub async fn create_recon_rule_v2(
         .create_recon_rule_with_sources_and_targets(recon_rule_new, rule_accounts_new)
         .await
         .change_context(ReconRuleError::InternalServerError)?;
+
+    state
+        .recon_processor_settings
+        .send_modify(|settings| settings.note_rule_change());
 
     Ok(ApplicationResponse::json_created(
         created_rule.to_api_response_v2(),

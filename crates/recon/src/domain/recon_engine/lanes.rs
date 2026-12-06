@@ -1,61 +1,32 @@
-//! Reconciliation lanes: which pending inputs must run one at a time, and which may
-//! run side by side.
+//! Reconciliation lanes: which pending inputs must wait for each other.
 //!
-//! An input is identified for routing by its account and the role that account plays
-//! for it (a [`LaneKey`]): source for Transaction inputs, target for Confirmation inputs. Two inputs must be serialized when they can reach the same rule,
-//! because that rule's transactions and expectations are the data they share. So every
-//! rule ties all of its keys together, and a lane is a connected group of keys. Keys in
-//! one lane are processed sequentially; different lanes are independent.
+//! Two inputs must be processed one after the other when they can reach the same rule,
+//! because that rule's transactions and expectations are the data they share. A lane is
+//! a group of such inputs. Inputs of different lanes are independent.
 //!
-//! * Rules sharing an account in the same role share a lane, whatever their triggers or
-//!   priorities are.
-//! * The same account in the other role is a different key, so `A → B` and
-//!   `B → C` (or `B → A`) are separate lanes. They still share account balance rows,
-//!   which is safe because balances are flushed once per commit in a fixed order.
-//! * Lanes are built from `recon_rule_account`, the index rule resolution uses to find
-//!   the rules an input can reach. It is assumed to be in sync with each rule's strategy.
-//! * Every rule of the profile is included, active or not, because rule resolution does
-//!   not filter on `is_active`.
-//!
-//! This module only computes the partitioning. Nothing here reads staging entries,
-//! schedules work, or runs anything concurrently.
+//! Lanes are built from `recon_rule_account`, the index rule resolution uses to find the
+//! rules an input can reach. Every rule counts, active or not, because rule resolution
+//! does not filter on `is_active`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use common_enums::{ReconRuleAccountType, StagingEntryProcessingMode};
 use diesel_models::StorageResult;
-use storage_impl::{
-    recon_rule::ReconRuleReadInterface, recon_rule_account::ReconRuleAccountReadInterface, Store,
-};
+use storage_impl::{recon_rule_account::ReconRuleAccountReadInterface, Store};
 
-/// The role an account plays for an input.
+/// The role an account plays for an input: Transaction inputs arrive on a rule's source
+/// account, Confirmation inputs on a rule's target account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LaneRole {
-    /// The account is a rule's source: it receives Transaction inputs.
     Source,
-    /// The account is a rule's target: it receives Confirmation inputs.
     Target,
 }
 
-impl From<StagingEntryProcessingMode> for LaneRole {
-    fn from(processing_mode: StagingEntryProcessingMode) -> Self {
-        match processing_mode {
-            StagingEntryProcessingMode::Transaction => Self::Source,
-            StagingEntryProcessingMode::Confirmation => Self::Target,
-        }
-    }
+impl LaneRole {
+    pub const ALL: [Self; 2] = [Self::Source, Self::Target];
 }
 
-impl From<ReconRuleAccountType> for LaneRole {
-    fn from(account_type: ReconRuleAccountType) -> Self {
-        match account_type {
-            ReconRuleAccountType::Source => Self::Source,
-            ReconRuleAccountType::Target => Self::Target,
-        }
-    }
-}
-
-/// What routes an input to a lane: its account and the role the account plays for it.
+/// What decides an input's lane: its account and the role the account plays for it.
+/// The same account in the other role is a different key.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LaneKey {
     pub account_id: String,
@@ -71,174 +42,96 @@ impl LaneKey {
     }
 }
 
-/// Position of a lane in its profile's plan. Stable for a given rule configuration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LaneId(pub usize);
-
-/// A set of keys whose inputs must be processed one at a time, in order. Inputs of
-/// different lanes are independent of each other.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Lane {
-    pub id: LaneId,
     pub keys: BTreeSet<LaneKey>,
 }
 
-/// The lanes of one profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileLanePlan {
-    profile_id: String,
     lanes: Vec<Lane>,
-    key_to_lane: BTreeMap<LaneKey, LaneId>,
 }
 
 impl ProfileLanePlan {
-    /// Group the keys of each rule, merging groups that have a key in common.
+    /// `rule_keys` holds one `(rule_id, key)` pair per rule account mapping, in any order.
     ///
-    /// `rule_keys` holds one `(rule_id, key)` pair per rule account mapping. Their order
-    /// does not affect the result: lanes are numbered by their smallest key.
-    pub fn build(
-        profile_id: impl Into<String>,
-        rule_keys: impl IntoIterator<Item = (String, LaneKey)>,
-    ) -> Self {
-        let mut keys_by_rule: BTreeMap<String, BTreeSet<LaneKey>> = BTreeMap::new();
+    /// A rule's keys always end up in one lane, and rules that have a key in common end
+    /// up in the same lane. Lanes are ordered by their smallest key, so the same
+    /// mappings always give the same plan.
+    pub fn build(rule_keys: impl IntoIterator<Item = (String, LaneKey)>) -> Self {
+        let mut keys_of_each_rule: BTreeMap<String, BTreeSet<LaneKey>> = BTreeMap::new();
         for (rule_id, key) in rule_keys {
-            keys_by_rule.entry(rule_id).or_default().insert(key);
+            keys_of_each_rule.entry(rule_id).or_default().insert(key);
         }
 
-        let lane_keys: Vec<&LaneKey> = keys_by_rule
-            .values()
-            .flatten()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-
-        let index_of: BTreeMap<&LaneKey, usize> = lane_keys
-            .iter()
-            .enumerate()
-            .map(|(index, key)| (*key, index))
-            .collect();
-
-        // Union-find over key positions. A group's root is always its smallest position,
-        // so iterating roots in order yields lanes ordered by their smallest key.
-        let mut parent: Vec<usize> = (0..lane_keys.len()).collect();
-        for rule_keys in keys_by_rule.values() {
-            let mut positions = rule_keys
-                .iter()
-                .filter_map(|key| index_of.get(key).copied());
-            if let Some(first) = positions.next() {
-                for position in positions {
-                    union(&mut parent, first, position);
-                }
-            }
+        let mut key_groups: Vec<BTreeSet<LaneKey>> = Vec::new();
+        for keys_of_rule in keys_of_each_rule.into_values() {
+            key_groups = merge_rule_into_groups(key_groups, keys_of_rule);
         }
-
-        let mut keys_by_root: BTreeMap<usize, BTreeSet<LaneKey>> = BTreeMap::new();
-        for (position, key) in lane_keys.iter().enumerate() {
-            keys_by_root
-                .entry(find(&parent, position))
-                .or_default()
-                .insert((*key).clone());
-        }
-
-        let lanes: Vec<Lane> = keys_by_root
-            .into_values()
-            .enumerate()
-            .map(|(index, keys)| Lane {
-                id: LaneId(index),
-                keys,
-            })
-            .collect();
-
-        let key_to_lane: BTreeMap<LaneKey, LaneId> = lanes
-            .iter()
-            .flat_map(|lane| lane.keys.iter().map(|key| (key.clone(), lane.id)))
-            .collect();
+        key_groups.sort();
 
         Self {
-            profile_id: profile_id.into(),
-            lanes,
-            key_to_lane,
+            lanes: key_groups.into_iter().map(|keys| Lane { keys }).collect(),
         }
     }
 
-    pub fn profile_id(&self) -> &str {
-        &self.profile_id
-    }
-
-    /// Lanes ordered by [`LaneId`].
     pub fn lanes(&self) -> &[Lane] {
         &self.lanes
     }
 
-    pub fn lane(&self, lane_id: LaneId) -> Option<&Lane> {
-        self.lanes.get(lane_id.0)
-    }
-
-    /// The lane an input for this account belongs to, or `None` when no rule of the
-    /// profile covers it. `role` accepts a staging entry's processing mode directly.
-    pub fn lane_for(&self, account_id: &str, role: impl Into<LaneRole>) -> Option<LaneId> {
-        self.key_to_lane
-            .get(&LaneKey::new(account_id, role))
-            .copied()
+    /// `None` when no rule of the profile covers this account in this role.
+    pub fn lane_for(&self, account_id: &str, role: impl Into<LaneRole>) -> Option<&Lane> {
+        let key = LaneKey::new(account_id, role);
+        self.lanes.iter().find(|lane| lane.keys.contains(&key))
     }
 }
 
-fn find(parent: &[usize], mut node: usize) -> usize {
-    while let Some(&next) = parent.get(node) {
-        if next == node {
-            break;
-        }
-        node = next;
+/// Joins the rule's keys with every existing group they touch, leaving the other groups
+/// as they were.
+fn merge_rule_into_groups(
+    key_groups: Vec<BTreeSet<LaneKey>>,
+    keys_of_rule: BTreeSet<LaneKey>,
+) -> Vec<BTreeSet<LaneKey>> {
+    let (groups_sharing_a_key, mut untouched_groups): (Vec<_>, Vec<_>) = key_groups
+        .into_iter()
+        .partition(|group| !group.is_disjoint(&keys_of_rule));
+
+    let mut merged_group = keys_of_rule;
+    for group in groups_sharing_a_key {
+        merged_group.extend(group);
     }
-    node
+
+    untouched_groups.push(merged_group);
+    untouched_groups
 }
 
-/// Merge two groups, keeping the smaller root so a root is its group's smallest position.
-fn union(parent: &mut [usize], a: usize, b: usize) {
-    let (root_a, root_b) = (find(parent, a), find(parent, b));
-    if root_a == root_b {
-        return;
-    }
-    let (smaller, larger) = (root_a.min(root_b), root_a.max(root_b));
-    if let Some(slot) = parent.get_mut(larger) {
-        *slot = smaller;
-    }
-}
-
-/// Build the lane plan of a profile from its rules' account mappings.
 pub async fn load_profile_lane_plan(
     store: &Store,
     profile_id: &str,
 ) -> StorageResult<ProfileLanePlan> {
-    let rule_ids: Vec<String> = store
-        .list_recon_rules_by_profile_id(profile_id, None)
-        .await?
-        .into_iter()
-        .map(|rule| rule.id)
-        .collect();
+    let rule_accounts = store
+        .list_recon_rule_accounts_by_profile_id(profile_id)
+        .await?;
 
-    if rule_ids.is_empty() {
-        return Ok(ProfileLanePlan::build(profile_id, []));
-    }
+    let rule_keys = rule_accounts.into_iter().map(|rule_account| {
+        (
+            rule_account.rule_id,
+            LaneKey::new(rule_account.account_id, rule_account.account_type),
+        )
+    });
 
-    let rule_accounts = store.list_recon_rule_accounts_by_rule_ids(rule_ids).await?;
-
-    Ok(ProfileLanePlan::build(
-        profile_id,
-        rule_accounts.into_iter().map(|rule_account| {
-            (
-                rule_account.rule_id,
-                LaneKey::new(rule_account.account_id, rule_account.account_type),
-            )
-        }),
-    ))
+    Ok(ProfileLanePlan::build(rule_keys))
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
+    use common_enums::{
+        ReconRuleAccountType,
+        StagingEntryProcessingMode::{Confirmation, Transaction},
+    };
+
     use super::*;
-    use StagingEntryProcessingMode::{Confirmation, Transaction};
 
     fn txn(account: &str) -> LaneKey {
         LaneKey::new(account, Transaction)
@@ -263,10 +156,10 @@ mod tests {
     }
 
     fn plan(rules: &[(&str, &str, &[&str])]) -> ProfileLanePlan {
-        ProfileLanePlan::build("profile", rows(rules))
+        ProfileLanePlan::build(rows(rules))
     }
 
-    fn lane_of(plan: &ProfileLanePlan, key: &LaneKey) -> LaneId {
+    fn lane_of<'plan>(plan: &'plan ProfileLanePlan, key: &LaneKey) -> &'plan Lane {
         plan.lane_for(&key.account_id, key.role)
             .expect("key has a lane")
     }
@@ -357,34 +250,31 @@ mod tests {
     fn lookup_distinguishes_roles_and_reports_uncovered_inputs() {
         let plan = plan(&[("r1", "A", &["B"])]);
 
-        assert_eq!(plan.lane_for("A", Transaction), Some(LaneId(0)));
-        assert_eq!(plan.lane_for("B", Confirmation), Some(LaneId(0)));
+        let only_lane = &plan.lanes()[0];
+        assert_eq!(plan.lane_for("A", Transaction), Some(only_lane));
+        assert_eq!(plan.lane_for("B", Confirmation), Some(only_lane));
         assert_eq!(plan.lane_for("A", Confirmation), None);
         assert_eq!(plan.lane_for("B", Transaction), None);
         assert_eq!(plan.lane_for("Z", Transaction), None);
     }
 
     #[test]
-    fn lanes_are_numbered_by_smallest_key_whatever_the_row_order() {
+    fn lanes_are_ordered_by_smallest_key_whatever_the_row_order() {
         let rules: &[(&str, &str, &[&str])] = &[
             ("r3", "M", &["N"]),
             ("r1", "C", &["D"]),
             ("r2", "A", &["B"]),
             ("r4", "C", &["Z"]),
         ];
-        let forward = ProfileLanePlan::build("profile", rows(rules));
+        let forward = ProfileLanePlan::build(rows(rules));
         let mut reversed_rows = rows(rules);
         reversed_rows.reverse();
-        let reversed = ProfileLanePlan::build("profile", reversed_rows);
+        let reversed = ProfileLanePlan::build(reversed_rows);
 
         assert_eq!(forward, reversed);
-        assert_eq!(lane_of(&forward, &txn("A")), LaneId(0));
-        assert_eq!(lane_of(&forward, &txn("C")), LaneId(1));
-        assert_eq!(lane_of(&forward, &txn("M")), LaneId(2));
-        for (index, lane) in forward.lanes().iter().enumerate() {
-            assert_eq!(lane.id, LaneId(index));
-            assert_eq!(forward.lane(lane.id), Some(lane));
-        }
+        assert_eq!(lane_of(&forward, &txn("A")), &forward.lanes()[0]);
+        assert_eq!(lane_of(&forward, &txn("C")), &forward.lanes()[1]);
+        assert_eq!(lane_of(&forward, &txn("M")), &forward.lanes()[2]);
     }
 
     #[test]
@@ -403,9 +293,8 @@ mod tests {
 
     #[test]
     fn a_profile_without_rules_has_no_lanes() {
-        let plan = ProfileLanePlan::build("profile", []);
+        let plan = ProfileLanePlan::build([]);
 
-        assert_eq!(plan.profile_id(), "profile");
         assert!(plan.lanes().is_empty());
         assert_eq!(plan.lane_for("A", Transaction), None);
     }

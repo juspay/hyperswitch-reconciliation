@@ -18,6 +18,12 @@ use diesel::{AsChangeset, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
+#[derive(Clone, Debug, PartialEq, Eq, Queryable)]
+pub struct AccountWithPendingStagingEntries {
+    pub profile_id: String,
+    pub account_id: String,
+}
+
 #[derive(Debug, Clone, Queryable, Selectable, Serialize, Deserialize)]
 #[diesel(table_name = staging_entry)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
