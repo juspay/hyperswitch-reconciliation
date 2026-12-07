@@ -45,13 +45,11 @@ async fn plan_loaded_from_created_rules_groups_by_account_and_mode_within_one_pr
     let (_, profile_id, token) = client.bootstrap("lane-plan", "profile").await;
     let (_, other_profile_id, other_token) = client.bootstrap("lane-plan-other", "profile").await;
 
-    let create_account =
-        |name: &'static str| create_test_account(&client, &token, name, BalanceDirection::Credit);
     let (a, b, c, d) = (
-        create_account("lane-a").await,
-        create_account("lane-b").await,
-        create_account("lane-c").await,
-        create_account("lane-d").await,
+        create_test_account(&client, &token, "lane-a", BalanceDirection::Credit).await,
+        create_test_account(&client, &token, "lane-b", BalanceDirection::Credit).await,
+        create_test_account(&client, &token, "lane-c", BalanceDirection::Credit).await,
+        create_test_account(&client, &token, "lane-d", BalanceDirection::Credit).await,
     );
     // r1 and r2 share source A. r3 uses B as a source, which r1 only uses as a target.
     single_single_rule(&client, &token, &a, &b).await;

@@ -214,12 +214,10 @@ async fn each_account_with_pending_entries_is_listed_exactly_once() {
     let app = TestApp::new().await;
     let client = app.api_client();
     let (merchant_id, profile_id, token) = client.bootstrap("pending-accounts", "profile").await;
-    let create_account =
-        |name: &'static str| create_test_account(&client, &token, name, BalanceDirection::Credit);
     let (busy_account, other_busy_account, idle_account) = (
-        create_account("pending-busy").await,
-        create_account("pending-other").await,
-        create_account("pending-idle").await,
+        create_test_account(&client, &token, "pending-busy", BalanceDirection::Credit).await,
+        create_test_account(&client, &token, "pending-other", BalanceDirection::Credit).await,
+        create_test_account(&client, &token, "pending-idle", BalanceDirection::Credit).await,
     );
     for account_id in [&busy_account, &busy_account, &other_busy_account] {
         create_pending_staging_entry(&client, &token, &profile_id, &merchant_id, account_id).await;
