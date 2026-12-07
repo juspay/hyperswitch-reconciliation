@@ -21,9 +21,10 @@ const INGESTION_UPLOAD_TOTAL_LIMIT_BYTES: usize = 25 * 1024 * 1024;
 const INGESTION_UPLOAD_MEMORY_LIMIT_BYTES: usize = 25 * 1024 * 1024;
 
 use super::{
-    account, api_docs, audit_trail, auth, business_profile, entry, exception_management, health,
-    ingestion, link_config, linking_processor, merchant_account, metadata_schema, overview,
-    recon_engine, recon_rule, reporting, staging_entry, transaction, transformation,
+    account, api_docs, audit_trail, auth, business_profile, entry, exception_management,
+    flow_config, health, ingestion, link_config, linking_processor, merchant_account,
+    metadata_schema, overview, recon_engine, recon_rule, reporting, staging_entry, transaction,
+    transformation,
 };
 
 #[derive(Clone)]
@@ -299,6 +300,25 @@ impl LinkConfig {
                 web::resource("/{link_config_id}")
                     .route(web::get().to(link_config::get_link_config_by_id))
                     .route(web::put().to(link_config::update_link_config)),
+            )
+    }
+}
+
+pub struct FlowConfig;
+
+impl FlowConfig {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/flow_configs")
+            .app_data(web::Data::new(state))
+            .service(
+                web::resource("")
+                    .route(web::post().to(flow_config::create_flow_config))
+                    .route(web::get().to(flow_config::list_flow_configs_by_profile_id)),
+            )
+            .service(
+                web::resource("/{flow_config_id}")
+                    .route(web::get().to(flow_config::get_flow_config_by_id))
+                    .route(web::put().to(flow_config::update_flow_config)),
             )
     }
 }

@@ -5,6 +5,7 @@ pub mod config;
 pub mod database;
 pub mod entry;
 pub mod entry_link;
+pub mod flow_config;
 pub mod ingestion_config;
 pub mod ingestion_history;
 pub mod link_config;

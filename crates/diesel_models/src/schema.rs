@@ -137,6 +137,27 @@ diesel::table! {
     use diesel::sql_types::*;
     use common_enums::diesel_exports::*;
 
+    flow_config (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 64]
+        profile_id -> Varchar,
+        #[max_length = 255]
+        name -> Varchar,
+        description -> Text,
+        #[max_length = 64]
+        anchor_rule_id -> Varchar,
+        config_data -> Jsonb,
+        is_active -> Bool,
+        created_at -> Timestamp,
+        last_modified_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use common_enums::diesel_exports::*;
+
     ingestion_config (id) {
         #[max_length = 64]
         id -> Varchar,
@@ -537,6 +558,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     business_profile,
     entry,
     entry_link,
+    flow_config,
     ingestion_config,
     ingestion_history,
     link_config,

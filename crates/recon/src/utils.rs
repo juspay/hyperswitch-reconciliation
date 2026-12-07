@@ -4,6 +4,7 @@ pub mod audit_trail;
 pub mod business_profile;
 pub mod entry;
 pub mod exception_management;
+pub mod flow_config;
 pub mod ingestion;
 pub mod link_config;
 pub mod metadata_schema;
