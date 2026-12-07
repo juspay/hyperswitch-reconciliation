@@ -4,6 +4,27 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.07.0
+
+### Bug Fixes
+
+- **openapi:** Correct path of transformation metadata schema endpoint ([#59](https://github.com/juspay/hyperswitch-reconciliation/pull/59)) ([`1f2de06`](https://github.com/juspay/hyperswitch-reconciliation/commit/1f2de0616c1e75b179e3368f11eba4c3126bb659))
+- **workflow:** Resolve zizmor findings ([#61](https://github.com/juspay/hyperswitch-reconciliation/pull/61)) ([`c09b5dd`](https://github.com/juspay/hyperswitch-reconciliation/commit/c09b5dd4d5c622be93ea4ea3f252d4dcc7fb4742))
+
+### Refactors
+
+- **recon-engine:** Restrict staging entry processing to admin authentication ([#62](https://github.com/juspay/hyperswitch-reconciliation/pull/62)) ([`0453ede`](https://github.com/juspay/hyperswitch-reconciliation/commit/0453edef718892463c89da018ad6fa6168ad6a15))
+- **staging-entry:** Remove the mirrored detailed status fields ([#60](https://github.com/juspay/hyperswitch-reconciliation/pull/60)) ([`6344ca8`](https://github.com/juspay/hyperswitch-reconciliation/commit/6344ca803b542a67cb71f3a343b8589c5bd702fc))
+- **storage-impl:** Split database reads and writes and build the pool in Store ([#29](https://github.com/juspay/hyperswitch-reconciliation/pull/29)) ([`e65e527`](https://github.com/juspay/hyperswitch-reconciliation/commit/e65e527161d2838a5687ab666810692a694e5b3d))
+
+### Miscellaneous Tasks
+
+- **config:** Log the full configuration once at startup ([#55](https://github.com/juspay/hyperswitch-reconciliation/pull/55)) ([`f6456a3`](https://github.com/juspay/hyperswitch-reconciliation/commit/f6456a3042a76028c4dffd53afc86dcd00633b82))
+
+**Full Changelog:** [`2026.11.23.0...2026.12.07.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.11.23.0...2026.12.07.0)
+
+- - -
+
 ## 2026.11.23.0
 
 ### Miscellaneous Tasks
