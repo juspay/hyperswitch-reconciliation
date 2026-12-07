@@ -41,6 +41,13 @@
 - **Retries come from the endpoint's policy**: the Invokr server accepts a per-job `max_attempts` override, but the Smithy model (and so `invokr_sdk` v0.6.0) does not carry it. Add it to invokr's `CreateJobInput` and bump the tag rather than hand-rolling the request
 - **`api_token` is recon's own static API token**, one entry in Invokr's `INVOKR_API_STATIC_TOKENS`, not the shared `INVOKR_API_KEY`. Invokr keeps that key only as a legacy pre-OIDC fallback and will drop it. Both go out as a Bearer token, so switching needs no code change
 - **`api_token` goes through `SecretsHandler`**, so `scheduler` is a `SecretStateContainer` in `Config` (unlike `faas`, which holds no secrets)
+<!-- AI-UPDATED: 2026-12-07 - Redis connection added -->
+- **Redis is optional**: `Config.redis` and `AppState.redis` are `Option`. No `[redis]` section (or `RECON__REDIS__HOST`) means no connection and a normal boot; a configured but unreachable host fails startup. Make it required only once a feature cannot work without it, and only after every environment has a Redis
+- **Recon uses the `redis` crate directly, not Hyperswitch's `redis_interface`**: unlike `oci_kms`, that crate depends on Hyperswitch's own `common_utils` and `error-stack` 0.4, so it is not usable standalone
+- **Recon's Redis is its own instance, single endpoint, no cluster mode**: `RedisConfig` is `host`, `port`, optional `username`/`password`, `tls_enabled` and optional `tls_ca_certificate_path`, named like Hyperswitch's `[redis]`. `password` goes through `SecretsHandler` (KMS ciphertext in prod), so `Config.redis` is an `Option<SecretStateContainer<..>>`
+- **TLS verifies against the platform CA roots unless `tls_ca_certificate_path` is set**: a server with a private-CA certificate (OCI Cache) needs that PEM mounted into the pod and the path configured. `connect()` rejects a CA path without `tls_enabled`, and a `username` without `password`
+- **Gotcha**: `connect()` installs the rustls `aws-lc-rs` provider when `tls_enabled`. Both `aws-lc-rs` and `ring` are compiled into rustls here, so without it the first TLS connection panics instead of returning an error
+- **Not in `/health/deep` yet**: the health rule is to check only clients used for real work. Add a `HealthComponent` when the first feature uses Redis
 <!-- AI-UPDATED: 2025-03-13 - User client gotchas from refactor -->
 - **Config Breaking Change**: `[hyperswitch_client]` config section removed, replaced with `[user_client]`
 - **Mock User Response**: MockUserClient creates predictable test users with pattern: name="User {user_id}", email="{user_id}@test.com"

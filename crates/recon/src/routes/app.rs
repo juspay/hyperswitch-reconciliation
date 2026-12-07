@@ -45,6 +45,8 @@ pub struct AppState {
     pub encryption_client: ApplicationEncryptionClient,
     pub user_client: external_services::UserClient,
     pub api_key_hash_key: ApiKeyHashKey,
+    /// `None` when no `[redis]` section is configured.
+    pub redis: Option<external_services::RedisConnection>,
 }
 
 pub struct Health;

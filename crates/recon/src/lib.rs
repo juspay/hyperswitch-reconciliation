@@ -150,6 +150,18 @@ pub async fn initialize_server(
     // Create HyperSwitch client
     let user_client = config.user_client.get_inner().get_user_client();
 
+    // Connect to Redis when configured
+    let redis = match &config.redis {
+        Some(redis_config) => Some(
+            redis_config
+                .get_inner()
+                .connect()
+                .await
+                .map_err(|e| format!("Failed to connect to Redis: {e:?}"))?,
+        ),
+        None => None,
+    };
+
     // Create app state
     let state = AppState {
         store,
@@ -163,6 +175,7 @@ pub async fn initialize_server(
         encryption_client,
         user_client,
         api_key_hash_key,
+        redis,
     };
 
     tokio::spawn(core::recon_engine::recon_processor_v2(state.clone(), rx));

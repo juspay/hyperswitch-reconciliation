@@ -72,3 +72,13 @@ master_key = "IL8Pv59knVPvLme7p2Kxkkb3qv+drXhD3rzgkQ/qVoo="  # Base64 encoded 32
 # Choose between mock_user_client (mock data) or hyperswitch (actual HTTP calls)
 [user_client]
 client_mode = "mock_user_client"
+
+# Optional. Uncomment to connect to a local Redis (`docker compose up redis`); without this
+# section the server starts with no Redis connection.
+# [redis]
+# host = "localhost"
+# port = 6379
+# username = "default" # Optional ACL username; requires `password`
+# password = ""        # Optional; leave unset for an unauthenticated Redis
+# tls_enabled = false  # Connect over TLS, verified against the platform's trusted CA roots
+# tls_ca_certificate_path = "/path/to/redis_ca.pem" # Verify against this PEM file instead; requires `tls_enabled`

@@ -121,3 +121,13 @@ base_url = "${HYPERSWITCH_CLIENT_BASE_URL}"
 internal_api_key = "${HYPERSWITCH_CLIENT_INTERNAL_API_KEY}"
 request_timeout_secs = 30
 client_idle_timeout = 90
+
+# Recon's own Redis (Valkey), not the shared Hyperswitch one.
+# Optional: without this section the server starts with no Redis connection.
+[redis]
+host = "recon-sandbox-valkey.xxxxx.cache.amazonaws.com"
+port = 6379
+# username = "default"                              # Optional ACL username; requires `password`
+# password = "${REDIS_PASSWORD}"                    # Optional; encrypt with KMS for actual deployment
+# tls_enabled = true                                # Required for OCI Cache
+# tls_ca_certificate_path = "/etc/valkey-ca/ca.pem" # Private-CA servers only; requires `tls_enabled`

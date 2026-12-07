@@ -72,3 +72,7 @@ master_key = "IL8Pv59knVPvLme7p2Kxkkb3qv+drXhD3rzgkQ/qVoo="  # Base64 encoded 32
 # Use mock_user_client for docker-compose (mock data, no external calls)
 [user_client]
 client_mode = "mock_user_client"
+
+[redis]
+host = "redis"
+port = 6379
