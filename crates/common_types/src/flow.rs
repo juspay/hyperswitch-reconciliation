@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use common_enums::DieselEntryLinkFlowStatus;
 use diesel::{deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb};
@@ -21,6 +21,41 @@ pub enum FlowConfigData {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
 pub struct FlowConfigDataV1 {
     pub adjacency: HashMap<String, Vec<String>>,
+}
+
+impl FlowConfigData {
+    pub fn contains_link_config(&self, link_config_id: &str) -> bool {
+        match self {
+            Self::V1(config_data) => config_data
+                .adjacency
+                .values()
+                .flatten()
+                .any(|listed_link_config_id| listed_link_config_id == link_config_id),
+        }
+    }
+
+    pub fn link_config_ids(&self) -> Vec<String> {
+        match self {
+            Self::V1(config_data) => config_data
+                .adjacency
+                .values()
+                .flatten()
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    pub fn link_config_ids_under_rule(&self, rule_id: &str) -> &[String] {
+        match self {
+            Self::V1(config_data) => config_data
+                .adjacency
+                .get(rule_id)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, IntoParams, ToSchema)]

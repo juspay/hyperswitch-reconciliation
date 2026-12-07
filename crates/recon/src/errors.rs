@@ -7,6 +7,7 @@ pub mod business_profile;
 pub mod conversions;
 pub mod entry;
 pub mod flow_config;
+pub mod flow_processor;
 pub mod handlers;
 pub mod health;
 pub mod ingestion;

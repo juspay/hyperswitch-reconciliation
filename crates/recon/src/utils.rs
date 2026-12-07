@@ -12,6 +12,8 @@ pub mod metadata_schema;
 pub mod recon_engine;
 #[macro_use]
 pub mod linking_processor;
+#[macro_use]
+pub mod flow_processor;
 pub mod bulk_operations;
 pub mod overview;
 pub mod recon_rule;
