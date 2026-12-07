@@ -9,6 +9,7 @@ pub mod business_profile;
 pub mod entry;
 pub mod exception_management;
 pub mod flow_config;
+pub mod flow_processor;
 pub mod health;
 pub mod ingestion;
 pub mod link_config;
