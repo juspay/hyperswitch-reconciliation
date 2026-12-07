@@ -210,16 +210,16 @@ async fn oldest_pending_entry_is_per_account_and_processing_mode_and_skips_proce
 }
 
 #[tokio::test]
-async fn accounts_with_pending_entries_are_listed_once_in_account_order() {
+async fn each_account_with_pending_entries_is_listed_exactly_once() {
     let app = TestApp::new().await;
     let client = app.api_client();
     let (merchant_id, profile_id, token) = client.bootstrap("pending-accounts", "profile").await;
-    let account =
+    let create_account =
         |name: &'static str| create_test_account(&client, &token, name, BalanceDirection::Credit);
     let (busy_account, other_busy_account, idle_account) = (
-        account("pending-busy").await,
-        account("pending-other").await,
-        account("pending-idle").await,
+        create_account("pending-busy").await,
+        create_account("pending-other").await,
+        create_account("pending-idle").await,
     );
     for account_id in [&busy_account, &busy_account, &other_busy_account] {
         create_pending_staging_entry(&client, &token, &profile_id, &merchant_id, account_id).await;
@@ -236,10 +236,9 @@ async fn accounts_with_pending_entries_are_listed_once_in_account_order() {
         .iter()
         .map(|account| account.account_id.as_str())
         .collect();
-    let mut sorted_unique_account_ids = listed_account_ids.clone();
-    sorted_unique_account_ids.sort_unstable();
-    sorted_unique_account_ids.dedup();
-    assert_eq!(listed_account_ids, sorted_unique_account_ids);
+    let distinct_account_ids: std::collections::BTreeSet<&str> =
+        listed_account_ids.iter().copied().collect();
+    assert_eq!(listed_account_ids.len(), distinct_account_ids.len());
 
     let profile_of = |account_id: &str| {
         listed

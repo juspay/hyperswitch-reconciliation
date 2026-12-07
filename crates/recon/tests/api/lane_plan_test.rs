@@ -45,13 +45,13 @@ async fn plan_loaded_from_created_rules_groups_by_account_and_mode_within_one_pr
     let (_, profile_id, token) = client.bootstrap("lane-plan", "profile").await;
     let (_, other_profile_id, other_token) = client.bootstrap("lane-plan-other", "profile").await;
 
-    let account =
+    let create_account =
         |name: &'static str| create_test_account(&client, &token, name, BalanceDirection::Credit);
     let (a, b, c, d) = (
-        account("lane-a").await,
-        account("lane-b").await,
-        account("lane-c").await,
-        account("lane-d").await,
+        create_account("lane-a").await,
+        create_account("lane-b").await,
+        create_account("lane-c").await,
+        create_account("lane-d").await,
     );
     // r1 and r2 share source A. r3 uses B as a source, which r1 only uses as a target.
     single_single_rule(&client, &token, &a, &b).await;
@@ -103,7 +103,7 @@ async fn profile_without_rules_has_an_empty_plan() {
     let app = TestApp::new().await;
     let client = app.api_client();
     let (_, profile_id, token) = client.bootstrap("lane-plan-empty", "profile").await;
-    let account =
+    let account_without_rules =
         create_test_account(&client, &token, "lane-unused", BalanceDirection::Credit).await;
 
     let store = app.store().await;
@@ -113,7 +113,10 @@ async fn profile_without_rules_has_an_empty_plan() {
 
     assert!(plan.lanes().is_empty());
     assert_eq!(
-        plan.lane_for(&account, StagingEntryProcessingMode::Transaction),
+        plan.lane_for(
+            &account_without_rules,
+            StagingEntryProcessingMode::Transaction
+        ),
         None
     );
 }

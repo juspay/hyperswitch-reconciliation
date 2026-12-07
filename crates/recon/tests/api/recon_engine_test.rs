@@ -492,11 +492,11 @@ async fn assert_account_balances(
     expected_balances: &[ExpectedAccountBalances],
     staging_entry: &GetStagingEntryResponse,
 ) {
-    for expected in expected_balances {
+    for (position, expected) in expected_balances.iter().enumerate() {
         let account_id = account_name_to_id
             .get(&expected.account_name)
             .unwrap_or_else(|| {
-                panic!("Unknown balance fixture account: {}", expected.account_name)
+                panic!("Expected balance #{position} names an account the fixture did not create")
             });
         let response = client
             .get(&format!("/accounts/{account_id}"))
@@ -549,8 +549,8 @@ async fn assert_account_balances(
                 .get_amount_as_i64();
             assert_eq!(
                 actual_value, expected_value,
-                "Account {} component {component} after staging entry {}",
-                expected.account_name, staging_entry.id
+                "Expected balance #{position}, component {component}, after staging entry {}",
+                staging_entry.id
             );
         }
     }
