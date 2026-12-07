@@ -69,7 +69,7 @@ Example stored trigger value for either config side (the API omits `trigger_vers
 
 - `LinkSearchIdentifier::V1` supports `Single` and `Composite` mappings between `transaction_field` and `confirmation_field`. Fields are extracted from the decrypted `DomainEntry`, including full metadata rather than only `exposed_metadata`.
 - Identifier extraction rejects missing fields and null, array, or object metadata values; empty strings are accepted, including individual composite components. Values are used without trimming.
-- The extracted value is hashed with SHA-256 for equality lookup and encrypted with the merchant encryptor for storage in `search_entry_link_key.hashed_value` / `encrypted_value`. `target_key` holds the field name(s); `entry_link` stores the entry pair and link status, with no key/value columns.
+- The extracted value is hashed with SHA-256 for equality lookup and encrypted with the merchant encryptor for storage in `search_entry_link_key.hashed_value` / `encrypted_value`. `target_key` holds the field name(s); `entry_link` stores the entry pair and link status, with no key/value columns, plus the flow processor's `flow_status` / `flow_data` ([flows](../flows/AGENT-NOTES.md)).
 - A stored key advertises the **opposite** side and its field name, while retaining the originating entry's rule ID. Lookup uses the arriving entry's own side and field name.
 - For example, transaction field `metadata.payment_id` mapped to confirmation field `metadata.reference`: a transaction entry stores `target_side = confirmation`, `target_key = metadata.reference`. A confirmation searches that same pair with its extracted reference value.
 - Lookup also requires the same `link_config_id`, hashed value, and compatible posted/non-posted key status. Account/profile scope comes through the selected config.
@@ -209,4 +209,4 @@ Paths are relative to the repository root.
 - `crates/diesel_models/src/query/`: `entry.rs` selects pending entries; `link_config.rs`, `search_entry_link_key.rs`, and `entry_link.rs` provide config lookup and link persistence.
 - `crates/recon/tests/api/linking_processor.rs` and `link_config_test.rs`: API coverage for arrival order, provisional fan-out, posted candidate consumption, config isolation/selection, account-scoped priority uniqueness (including inactive configs and self-updates), empty-trigger rejection on both create and update, failure/retry, Expected-entry rejection, and config update constraints.
 
-Related domains: [transactions](../transactions/AGENT-NOTES.md), [recon rules](../recon-rules/AGENT-NOTES.md), [reconciliation](../reconciliation/INDEX.md).
+Related domains: [transactions](../transactions/AGENT-NOTES.md), [recon rules](../recon-rules/AGENT-NOTES.md), [reconciliation](../reconciliation/INDEX.md), [flows](../flows/AGENT-NOTES.md).

@@ -186,7 +186,7 @@ pub async fn handle_transfer(
 
 ## Error Codes
 - `ApiError::new("RE", 302, …)` renders as `RE_302`: `{prefix}_{number}`, zero-padded to two digits (`RE_01`). The number is `block × 100 + local`. All error types live in `crates/recon/src/errors/`.
-- **Each error type owns one block, unique across prefixes.** The prefix doesn't namespace the number, so the number alone identifies the error type. A new error type takes the next free block, 22.
+- **Each error type owns one block, unique across prefixes.** The prefix doesn't namespace the number, so the number alone identifies the error type. A new error type takes the next free block, 24.
 - **Local numbers only grow; never renumber or reuse one.** Anything matching on a code would silently get a different error. An unused number inside a block is a retired code.
 
 | Block | Error type | Block | Error type |
@@ -202,6 +202,7 @@ pub async fn handle_transfer(
 | 8 | `ReconEngineError` | 19 | `LinkConfigError` (`LC`) |
 | 9 | `IngestionError` (`IE`) | 20 | `LinkingProcessorError` (`LP`) |
 | 10 | `TransformationError` (`TR`) | 21 | `ApiKeyError` |
+| 22 | `FlowProcessorError` (`FP`) | 23 | `FlowConfigError` (`FC`) |
 
 The prefix is `RE` unless shown.
 
