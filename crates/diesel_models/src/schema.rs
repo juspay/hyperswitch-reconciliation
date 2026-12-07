@@ -130,6 +130,9 @@ diesel::table! {
         status -> Text,
         created_at -> Timestamp,
         last_modified_at -> Timestamp,
+        #[max_length = 64]
+        flow_status -> Nullable<Varchar>,
+        flow_data -> Nullable<Jsonb>,
     }
 }
 
@@ -509,6 +512,25 @@ diesel::table! {
     use diesel::sql_types::*;
     use common_enums::diesel_exports::*;
 
+    transaction_flow (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 64]
+        profile_id -> Varchar,
+        #[max_length = 64]
+        flow_config_id -> Varchar,
+        #[max_length = 64]
+        anchor_transaction_id -> Varchar,
+        payload -> Jsonb,
+        created_at -> Timestamp,
+        last_modified_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use common_enums::diesel_exports::*;
+
     transformation_config (id) {
         #[max_length = 64]
         id -> Varchar,
@@ -573,6 +595,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     search_group,
     staging_entry,
     transaction,
+    transaction_flow,
     transformation_config,
     transformation_history,
 );

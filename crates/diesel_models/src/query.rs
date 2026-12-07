@@ -19,6 +19,7 @@ pub mod search_expectation;
 pub mod search_group;
 pub mod staging_entry;
 pub mod transaction;
+pub mod transaction_flow;
 pub mod transformation_config;
 pub mod transformation_history;
 
