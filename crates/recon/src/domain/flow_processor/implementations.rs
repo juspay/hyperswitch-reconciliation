@@ -19,8 +19,8 @@ use storage_impl::{
 
 use crate::{
     domain::flow_processor::{
-        EntryLinkFlowContext, ExtendedTransactionFlow, FlowProcessingError, FlowProcessingResult,
-        FlowProcessor, MAX_FLOW_DEPTH,
+        EntryLinkFlowContext, EntryLinkProcessor, ExtendedTransactionFlow, FlowProcessingError,
+        FlowProcessingResult, MAX_FLOW_DEPTH,
     },
     routes::AppState,
 };
@@ -29,8 +29,8 @@ use self::flow_paths::{diff_flow_paths, list_complete_paths, FlowPath};
 
 pub mod flow_paths;
 
-impl FlowProcessor for DomainEntryLink {
-    async fn create_context(
+impl EntryLinkProcessor for DomainEntryLink {
+    async fn create_flow_context(
         &self,
         state: &AppState,
         flow_configs: Vec<FlowConfig>,
@@ -51,7 +51,7 @@ impl FlowProcessor for DomainEntryLink {
         Ok(context)
     }
 
-    async fn process_context(
+    async fn process_flow_context(
         &self,
         state: &AppState,
         context: EntryLinkFlowContext,
