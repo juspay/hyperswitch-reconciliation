@@ -3,11 +3,7 @@ use common_types::flow::{
     EntryLinkFlowData, EntryLinkFlowDataV1, FlowFailureData, FlowFailureDataV1, FlowPayload,
 };
 use diesel_models::{
-    connection::WriteConnection,
-    entry_link::{EntryLink, EntryLinkUpdate},
-    errors::DatabaseError,
-    flow_config::FlowConfig,
-    transaction_flow::TransactionFlowNew,
+    entry_link::EntryLinkUpdate, flow_config::FlowConfig, transaction_flow::TransactionFlowNew,
 };
 use error_stack::{Report, ResultExt};
 use recon_domain_models::entry_link::DomainEntryLink;
@@ -60,85 +56,27 @@ pub async fn process_entry_link_core(
         .await
         .change_context(FlowProcessorError::InternalServerError)?;
 
-    let flow_contexts = process_flow_or_fail!(
+    let flow_context = process_flow_or_fail!(
         async {
-            create_flow_contexts(
-                state,
-                &flow_configs,
-                &entry_link,
-                &confirmation_entry.logical_transaction_id,
-            )
-            .await
+            entry_link
+                .create_context(
+                    state,
+                    flow_configs,
+                    &confirmation_entry.logical_transaction_id,
+                )
+                .await
         },
         state,
         &entry_link
     );
 
     process_flow_or_fail!(
-        async { process_flow_contexts(state, &entry_link, flow_contexts).await },
+        async { entry_link.process_context(state, flow_context).await },
         state,
         &entry_link
     );
 
     Ok(FlowTriggerResponse::Success)
-}
-
-async fn create_flow_contexts(
-    state: &AppState,
-    flow_configs: &[FlowConfig],
-    entry_link: &DomainEntryLink,
-    upstream_transaction_id: &str,
-) -> FlowProcessingResult<Vec<EntryLinkFlowContext>> {
-    let mut flow_contexts = Vec::with_capacity(flow_configs.len());
-    for flow_config in flow_configs {
-        flow_contexts.push(
-            flow_config
-                .create_context(state, entry_link, upstream_transaction_id)
-                .await?,
-        );
-    }
-
-    Ok(flow_contexts)
-}
-
-async fn process_flow_contexts(
-    state: &AppState,
-    entry_link: &DomainEntryLink,
-    flow_contexts: Vec<EntryLinkFlowContext>,
-) -> FlowProcessingResult<()> {
-    let conn =
-        state
-            .store
-            .write_conn()
-            .await
-            .change_context(FlowProcessingError::InternalError(
-                "Failed to get database connection".to_string(),
-            ))?;
-    let entry_link_id = entry_link.id.clone();
-
-    conn.transaction(|conn| async move {
-        for flow_context in flow_contexts {
-            flow_context.process_context(&conn).await?;
-        }
-
-        EntryLink::update_by_id(
-            &conn,
-            &entry_link_id,
-            EntryLinkUpdate::FlowUpdate {
-                data: EntryLinkFlowData::V1(EntryLinkFlowDataV1::Processed),
-            }
-            .into(),
-        )
-        .await
-        .map_err(|e| {
-            logging::error!("Failed to mark entry link flow as processed: {:?}", e);
-            *e.current_context()
-        })?;
-
-        Result::<_, DatabaseError>::Ok(())
-    })
-    .await
-    .change_context(FlowProcessingError::DatabaseError)
 }
 
 pub async fn process_flow_error_context(
@@ -186,7 +124,13 @@ pub trait FlowProcessor {
     async fn create_context(
         &self,
         state: &AppState,
-        entry_link: &DomainEntryLink,
+        flow_configs: Vec<FlowConfig>,
         upstream_transaction_id: &str,
     ) -> FlowProcessingResult<EntryLinkFlowContext>;
+
+    async fn process_context(
+        &self,
+        state: &AppState,
+        context: EntryLinkFlowContext,
+    ) -> FlowProcessingResult<()>;
 }
