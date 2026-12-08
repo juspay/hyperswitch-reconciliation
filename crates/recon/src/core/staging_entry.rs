@@ -11,7 +11,6 @@ use api_models::{
     transformation::ApiTransformationConfigData,
     user::User,
 };
-use common_enums::DieselStagingEntryStatus;
 use common_types::{
     amount::{AmountResponse, AmountType},
     metadata_schema::{ExposedKeysProvider, ProcessingModeProvider},
@@ -636,9 +635,7 @@ pub async fn retry_staging_entry_core(
     reason: Option<String>,
     modified_by: Option<String>,
 ) -> StagingEntryResult<Option<DieselStagingEntry>> {
-    if existing_staging_entry.status
-        != DieselStagingEntryStatus::NeedsManualReviewNoExpectationEntryFound
-    {
+    if !DomainStagingEntryStatus::from(existing_staging_entry.status).is_retryable() {
         return Ok(None);
     }
 

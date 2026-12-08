@@ -105,6 +105,14 @@ impl Store {
         StagingEntry::count_pending_by_profile(&conn, profile_id).await
     }
 
+    pub async fn count_no_expectation_staging_entries_by_profile(
+        &self,
+        profile_id: &str,
+    ) -> StorageResult<i64> {
+        let conn = self.read_conn().await?;
+        StagingEntry::count_no_expectation_by_profile(&conn, profile_id).await
+    }
+
     pub async fn aggregate_staging_entry_status_counts_by_account(
         &self,
         profile_id: &str,

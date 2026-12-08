@@ -1,9 +1,11 @@
-use api_models::bulk_operations::{
-    BulkOperationResultItem, StagingEntryBulkAction, StagingEntryBulkOperationRequest,
-    StagingEntryBulkSelection, TransactionBulkAction, TransactionBulkOperationRequest,
-    TransactionBulkSelection,
+use api_models::{
+    bulk_operations::{
+        BulkOperationResultItem, StagingEntryBulkAction, StagingEntryBulkOperationRequest,
+        StagingEntryBulkSelection, TransactionBulkAction, TransactionBulkOperationRequest,
+        TransactionBulkSelection,
+    },
+    staging_entry::ApiListStagingEntriesFilters,
 };
-use api_models::staging_entry::ApiListStagingEntriesFilters;
 use common_enums::DieselStagingEntryStatus;
 use common_types::{
     pagination::{CursorDirection, PaginationQuery, SortOrder},
@@ -353,7 +355,7 @@ async fn run_staging_entry_retry_job(
                 {
                     logging::info!("Retrying staging entry {}", staging_entry.id);
 
-                    match staging_entry::retry_staging_entry_core(
+                    if let Err(error) = staging_entry::retry_staging_entry_core(
                         state,
                         staging_entry,
                         retry_job.reason.clone(),
@@ -361,10 +363,7 @@ async fn run_staging_entry_retry_job(
                     )
                     .await
                     {
-                        Ok(_) => {}
-                        Err(error) => {
-                            logging::error!("Failed to retry staging entry: {:?}", error);
-                        }
+                        logging::error!("Failed to retry staging entry: {:?}", error);
                     }
                 }
 

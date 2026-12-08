@@ -1,5 +1,8 @@
 use api_models::business_profile as api;
-use api_models::business_profile::{LinkingStatusResponse, ReconStatusResponse};
+use api_models::business_profile::{
+    LinkingStatusResponse, ReconStatusResponse, RetryStatusResponse,
+};
+use common_enums::RetryProcessorStatus;
 use common_utils::{
     auth::AuthContext, id_generation::generate_id_with_default_len, id_type::MerchantId,
 };
@@ -241,5 +244,33 @@ pub async fn get_linking_status(
     Ok(ApplicationResponse::json(LinkingStatusResponse {
         processor_status,
         pending_entries,
+    }))
+}
+
+pub async fn get_retry_status(
+    state: AppState,
+    auth_context: AuthContext,
+) -> BusinessProfileResult<RetryStatusResponse> {
+    let processor_status = if state
+        .staging_entry_retry_jobs
+        .borrow()
+        .contains_key(&auth_context.profile_id)
+    {
+        RetryProcessorStatus::Running
+    } else {
+        RetryProcessorStatus::Stopped
+    };
+
+    let count = state
+        .store
+        .count_no_expectation_staging_entries_by_profile(&auth_context.profile_id)
+        .await
+        .change_context(BusinessProfileError::InternalServerError)?;
+    let no_expectation_staging_entries =
+        u64::try_from(count).change_context(BusinessProfileError::InternalServerError)?;
+
+    Ok(ApplicationResponse::json(RetryStatusResponse {
+        processor_status,
+        no_expectation_staging_entries,
     }))
 }

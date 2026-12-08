@@ -398,6 +398,32 @@ impl StagingEntry {
         })
     }
 
+    pub async fn count_no_expectation_by_profile(
+        conn: &impl ReadConnection,
+        profile_id: &str,
+    ) -> StorageResult<i64> {
+        let query = dsl::staging_entry
+            .filter(dsl::profile_id.eq(profile_id.to_owned()))
+            .filter(
+                dsl::status.eq(DieselStagingEntryStatus::NeedsManualReviewNoExpectationEntryFound),
+            )
+            .count();
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
+            query.get_result_async::<i64>(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Count,
+        )
+        .await
+        .change_context(errors::DatabaseError::Others)
+        .attach_with(|| {
+            format!(
+                "Error while counting no expectation staging entries for profile_id: {profile_id}"
+            )
+        })
+    }
+
     pub async fn update_by_id(
         conn: &impl WriteConnection,
         id: &str,
