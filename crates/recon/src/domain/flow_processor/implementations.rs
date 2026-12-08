@@ -5,10 +5,10 @@ use common_types::flow::{
 };
 use diesel_models::{
     connection::WriteConnection,
-    entry_link::{DieselEntryLink, EntryLinkUpdate, WalkDirection},
+    entry_link::{EntryLink, EntryLinkUpdate, WalkDirection},
     errors::DatabaseError,
     flow_config::FlowConfig,
-    transaction_flow::{DieselTransactionFlow, TransactionFlowNew, TransactionFlowUpdate},
+    transaction_flow::{TransactionFlow, TransactionFlowNew, TransactionFlowUpdate},
 };
 use error_stack::ResultExt;
 use recon_domain_models::entry_link::DomainEntryLink;
@@ -75,7 +75,7 @@ impl FlowProcessor for DomainEntryLink {
                 })?;
 
             for extended_transaction_flow in context.extended_transaction_flows {
-                DieselTransactionFlow::update_by_id(
+                TransactionFlow::update_by_id(
                     &conn,
                     &extended_transaction_flow.transaction_flow_id,
                     TransactionFlowUpdate::PayloadUpdate {
@@ -90,7 +90,7 @@ impl FlowProcessor for DomainEntryLink {
                 })?;
             }
 
-            DieselEntryLink::update_by_id(
+            EntryLink::update_by_id(
                 &conn,
                 &entry_link_id,
                 EntryLinkUpdate::FlowUpdate {
