@@ -42,7 +42,7 @@ For one pending entry link L with upstream transaction U:
 - No anchor found is a success: L's upstream chain is incomplete, and the upstream link refreshes the anchor, L's edge included, when it is processed.
 - Anchors come from the adjacency alone; the processor never reads the `transaction` table. This holds only while each listed link config sits under its confirmation rule.
 - Diff rules (`flow_paths.rs`): a stored path equal to a new path is kept; a stored path that is a strict prefix of a new path is extended (same row ID, rewritten payload); the remaining new paths are inserted. A stored path that matches nothing is logged at warn level and kept. Rows are never deleted.
-- `MAX_FLOW_DEPTH = 50` transactions (`domain/flow_processor.rs`) bounds path listing and both walks. Exceeding it records `internal_error`, so a loop in the data fails the link instead of walking forever. The validation's rule-chain limit uses the same constant.
+- `MAX_FLOW_DEPTH = 50` transactions (`domain/flow_processor.rs`) bounds path listing and both walks. Exceeding it records `max_flow_depth_exceeded` with the `failed_internal_error` status, so a loop in the data fails the link instead of walking forever. The validation's rule-chain limit uses the same constant.
 - There is no skip check: a link refreshes its anchors even when an earlier link already joined the same transactions. There is no size cap either; cost estimates assume one link relates to at most 50 flows.
 
 ## Processor, Queue, and Retry
@@ -66,7 +66,7 @@ Flows follow linking's two failure paths.
 
 - Recorded failures cover config selection, the walks, the depth limit, and the commit. Database errors are stored as `internal_error`.
 - Failures that propagate directly: the confirmation-entry lookup, and storing the failure itself.
-- `flow_data` has the same shape as `linking_data`, with the error types `no_flow_config_found` and `internal_error` (which carries `message`).
+- `flow_data` has the same shape as `linking_data`, with the error types `no_flow_config_found`, `max_flow_depth_exceeded`, and `internal_error` (which carries `message`). `max_flow_depth_exceeded` maps to the `failed_internal_error` status.
 
 ## Storage and Migration Gotchas
 <!-- AI-UPDATED: 2026-12-07 - Flow tables and entry-link flow columns -->
