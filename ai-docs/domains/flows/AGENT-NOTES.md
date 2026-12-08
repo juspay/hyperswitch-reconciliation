@@ -8,7 +8,7 @@ A transaction flow is a chain of logical transactions joined by entry links, sta
 | Concept | Meaning |
 |---|---|
 | Edge | One `entry_link` row. Its **upstream** transaction owns the confirmation entry; its **downstream** transaction owns the transaction entry |
-| `adjacency` | Rule ID → link configs listed under it. A link config sits under its own `confirmation_rule_id` and leads to its `transaction_rule_id` |
+| `adjacency` | A list of `{rule_id, link_config_ids}` entries: the link configs listed under each rule. A link config sits under its own `confirmation_rule_id` and leads to its `transaction_rule_id` |
 | Anchor | A transaction of `anchor_rule_id`; every stored path starts at one |
 | Path | Logical transaction IDs from an anchor to a transaction with no further edge in the config |
 
@@ -21,11 +21,11 @@ A transaction flow is a chain of logical transactions joined by entry links, sta
 - `POST /flow_configs` and `PUT /flow_configs/{flow_config_id}` require `ProfileReconRuleWrite`; `GET /flow_configs` and `GET /flow_configs/{flow_config_id}` require `ProfileReconRuleRead`, the same permissions as link configs. The list is ordered by `(created_at, id)`; its optional `is_active` query filter is literal, and omitting it lists every config.
 - **The graph is fixed at creation.** The update request has only `name`, `description`, and `is_active`. Serde ignores unknown fields, so a PUT carrying `anchor_rule_id` or `adjacency` changes nothing and returns 200. Create a new config instead. The PUT writes details and `is_active` separately, so it is not atomic.
 - `FlowConfigValidator::validate_with_db` loads the profile's link configs once. Creation requires:
-  - `anchor_rule_id` is an `adjacency` key, and no rule lists zero link configs;
+  - `anchor_rule_id` has an `adjacency` entry, no rule has two entries, and no entry lists zero link configs;
   - each link config is listed once, exists in the profile (else 404 `FC_2302`), and sits under its own `confirmation_rule_id`;
-  - rule chains have no loop and are at most `MAX_FLOW_DEPTH` (50) rules long, and the anchor reaches every key.
+  - rule chains have no loop and are at most `MAX_FLOW_DEPTH` (50) rules long, and the anchor reaches every listed rule.
   Other violations return 400 `FC_2303`.
-- Rule IDs are never looked up: every key equals a listed link config's confirmation rule, which link-config validation already checked against the profile.
+- Rule IDs are never looked up: every entry's `rule_id` equals a listed link config's confirmation rule, which link-config validation already checked against the profile.
 - Not checked, by design: overlap between configs and link-config activity. Several active configs may list the same link config; each refreshes and stores its own rows. Inactive link configs may be listed, and their existing links are still edges.
 - **The walks rely on a listed link config's rule IDs never changing.** Validation checks them only when the flow config is created.
 
