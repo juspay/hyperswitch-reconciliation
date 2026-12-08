@@ -74,7 +74,7 @@ Flows follow linking's two failure paths.
 - `flow_status` stores `pending`, `processed`, `failed_internal_error`, or `failed_no_flow_config_found` (`DieselEntryLinkFlowStatus`). `DomainEntryLinkFlowStatus` nests the failure reason, as linking's domain status does.
 - `idx_entry_link_flow_pending` on `entry_link (created_at, id) WHERE flow_status = 'pending'` serves the queue. `entry_link` already holds data, so the index has its own migration (`2026-12-07-120100`), which uses `CREATE INDEX CONCURRENTLY` and `run_in_transaction = false`. The new tables' indexes are in their create migrations.
 - `transaction_flow (anchor_transaction_id, flow_config_id)` serves the stored-path lookup, and `flow_config (profile_id)` serves config listing. The walks use existing indexes: `entry (logical_transaction_id, transaction_version)` and the `entry_link` per-entry indexes. Besides their primary keys, the flow tables have no unique constraints, and they have no foreign keys.
-- ID prefixes are `flow_cfg` and `trx_flow`.
+- ID prefixes are `flow_cfg` and `txn_flow`.
 
 ## Source Map
 
