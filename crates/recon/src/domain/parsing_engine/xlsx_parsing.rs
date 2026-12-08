@@ -1,6 +1,6 @@
 use std::io::{BufReader, Cursor};
 
-use calamine::{Data, Reader, Xlsx};
+use calamine::{CellErrorType, Data, Reader, Xlsx};
 use common_types::transformation::{SheetSelection, XlsxParsingConfig, XlsxParsingConfigV1};
 
 use crate::domain::{
@@ -47,6 +47,29 @@ impl FileParser for XlsxParsingConfigV1 {
                 }
             },
         };
+        // Calamine 0.39 accepts additional error values instead of rejecting the sheet.
+        // Preserve the 0.38 XLSX contract, including errors outside mapped data cells.
+        if let Some(error) = range.cells().find_map(|(_, _, cell)| match cell {
+            Data::Error(error)
+                if !matches!(
+                    error,
+                    CellErrorType::Div0
+                        | CellErrorType::NA
+                        | CellErrorType::Name
+                        | CellErrorType::Null
+                        | CellErrorType::Num
+                        | CellErrorType::Ref
+                        | CellErrorType::Value
+                ) =>
+            {
+                Some(error)
+            }
+            _ => None,
+        }) {
+            return FileParsingOutcome::rejected(ParsingFailure::InvalidFormat {
+                details: format!("Unsupported cell error value '{error}'"),
+            });
+        }
         let (row_offset, column_offset) = range
             .start()
             .map(|(row, column)| {
@@ -126,6 +149,86 @@ mod tests {
     use super::*;
     use crate::domain::metadata_schema::types::ParsingDiagnostic;
     use rust_xlsxwriter::Workbook;
+
+    #[test]
+    fn test_xlsx_rejects_newly_accepted_cell_errors() {
+        let input = include_bytes!("fixtures/cell_errors.xlsx");
+        for (sheet_index, error) in [
+            "#UNRECOGNIZED!",
+            "#SPILL!",
+            "#CALC!",
+            "#BLOCKED!",
+            "#UNKNOWN!",
+            "#FIELD!",
+            "#CONNECT!",
+            "#BUSY!",
+            "#PYTHON!",
+            "#DATA!",
+        ]
+        .iter()
+        .enumerate()
+        {
+            for sheet_selection in [
+                SheetSelection::ByIndex(sheet_index + 1),
+                SheetSelection::ByName(format!("unsupported_{sheet_index}")),
+            ] {
+                let config = XlsxParsingConfigV1 {
+                    sheet_selection,
+                    header_row_index: 0,
+                };
+                assert!(matches!(
+                    config.parse(input),
+                    FileParsingOutcome::Rejected {
+                        failure: ParsingFailure::InvalidFormat { details }
+                    } if details == format!("Unsupported cell error value '{error}'")
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn test_xlsx_rejects_unknown_errors_outside_mapped_data() {
+        let input = include_bytes!("fixtures/cell_errors.xlsx");
+        for (sheet, header_row_index) in [
+            ("error_in_header", 0),
+            ("error_in_preamble", 1),
+            ("error_in_unmapped_column", 0),
+        ] {
+            let config = XlsxParsingConfigV1 {
+                sheet_selection: SheetSelection::ByName(sheet.into()),
+                header_row_index,
+            };
+            assert!(matches!(
+                config.parse(input),
+                FileParsingOutcome::Rejected {
+                    failure: ParsingFailure::InvalidFormat { details }
+                } if details == "Unsupported cell error value '#UNRECOGNIZED!'"
+            ));
+        }
+    }
+
+    #[test]
+    fn test_xlsx_preserves_supported_cell_errors() {
+        let config = XlsxParsingConfigV1 {
+            sheet_selection: SheetSelection::ByName("supported".into()),
+            header_row_index: 0,
+        };
+        let FileParsingOutcome::Parsed { rows } =
+            config.parse(include_bytes!("fixtures/cell_errors.xlsx"))
+        else {
+            panic!("Previously supported cell errors must still parse");
+        };
+        assert_eq!(rows.len(), 7);
+        for (row, expected) in rows
+            .iter()
+            .zip(["Div0", "NA", "Name", "Null", "Num", "Ref", "Value"])
+        {
+            let RowParsingOutcome::Parsed(row) = row else {
+                panic!("Supported cell errors must remain parsed rows");
+            };
+            assert_eq!(row.fields["value"].value.as_deref(), Some(expected));
+        }
+    }
 
     fn create_simple_xlsx(headers: &[&str], rows: &[Vec<&str>]) -> Vec<u8> {
         let mut workbook = Workbook::new();
