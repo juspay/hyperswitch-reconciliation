@@ -78,7 +78,7 @@ pub async fn execute_staging_entry_bulk_operation(
             db_staging_entries
         }
         StagingEntryBulkSelection::Filters { filters } => match request.action {
-            StagingEntryBulkAction::RetryNoExpectation { reason } => {
+            StagingEntryBulkAction::RetryManualReview { reason } => {
                 return trigger_staging_entry_retry(&state, filters, reason, auth_context).await;
             }
             StagingEntryBulkAction::Void { .. } => state
@@ -122,7 +122,7 @@ pub async fn execute_staging_entry_bulk_operation(
             )
             .await
         }
-        StagingEntryBulkAction::RetryNoExpectation { reason } => {
+        StagingEntryBulkAction::RetryManualReview { reason } => {
             bulk_staging_entry_retry_core(
                 &state,
                 unique_staging_entries,

@@ -15,7 +15,7 @@ pub struct StagingEntryBulkOperationRequest {
 #[serde(rename_all = "snake_case")]
 pub enum StagingEntryBulkAction {
     Void { reason: Option<String> },
-    RetryNoExpectation { reason: Option<String> },
+    RetryManualReview { reason: Option<String> },
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

@@ -605,7 +605,7 @@ async fn staging_entry_bulk_void_filters_by_status() {
 // ============================================================================
 
 #[actix_web::test]
-async fn staging_entry_bulk_retry_no_expectation_entries() {
+async fn staging_entry_bulk_retry_manual_review_entries() {
     let (
         _app,
         client,
@@ -666,7 +666,7 @@ async fn staging_entry_bulk_retry_no_expectation_entries() {
         .post("/staging_entries/bulk_operations")
         .with_auth(&token)
         .json(&StagingEntryBulkOperationRequest {
-            action: StagingEntryBulkAction::RetryNoExpectation {
+            action: StagingEntryBulkAction::RetryManualReview {
                 reason: Some("Transaction file uploaded".to_string()),
             },
             selection: StagingEntryBulkSelection::Filters {
@@ -732,7 +732,7 @@ async fn staging_entry_bulk_retry_no_expectation_entries() {
         .post("/staging_entries/bulk_operations")
         .with_auth(&token)
         .json(&StagingEntryBulkOperationRequest {
-            action: StagingEntryBulkAction::RetryNoExpectation { reason: None },
+            action: StagingEntryBulkAction::RetryManualReview { reason: None },
             selection: StagingEntryBulkSelection::Ids {
                 ids: vec![untouched.id.clone(), retried.id.clone()],
             },
