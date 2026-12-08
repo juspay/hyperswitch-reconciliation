@@ -54,6 +54,7 @@ pub fn make_app(
     app = app.service(routes::app::StagingEntry::server(state.clone()));
     app = app.service(routes::app::Transaction::server(state.clone()));
     app = app.service(routes::app::Entry::server(state.clone()));
+    app = app.service(routes::app::EntryLink::server(state.clone()));
     app = app.service(routes::app::Overview::server(state.clone()));
     app = app.service(routes::app::ReconRule::server(state.clone()));
     app = app.service(routes::app::LinkConfig::server(state.clone()));

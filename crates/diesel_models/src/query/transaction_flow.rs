@@ -16,6 +16,30 @@ use crate::{
 const TRANSACTION_FLOW_BATCH_CHUNK_SIZE: usize = 1000;
 
 impl TransactionFlow {
+    pub async fn list_by_flow_config_id(
+        conn: &impl ReadConnection,
+        flow_config_id: &str,
+    ) -> StorageResult<Vec<Self>> {
+        let query = transaction_flow::table
+            .filter(transaction_flow::flow_config_id.eq(flow_config_id.to_owned()))
+            .order((
+                transaction_flow::created_at.asc(),
+                transaction_flow::id.asc(),
+            ));
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<transaction_flow::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!("Error while listing transaction flows for flow_config_id: {flow_config_id}")
+        })
+    }
+
     pub async fn list_by_config_and_anchors(
         conn: &impl ReadConnection,
         flow_config_id: &str,
