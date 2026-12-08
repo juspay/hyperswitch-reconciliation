@@ -3,6 +3,7 @@ use api_models::bulk_operations::{
     StagingEntryBulkSelection, TransactionBulkAction, TransactionBulkOperationRequest,
     TransactionBulkSelection,
 };
+use api_models::staging_entry::ApiListStagingEntriesFilters;
 use common_enums::DieselStagingEntryStatus;
 use common_types::{
     pagination::{CursorDirection, PaginationQuery, SortOrder},
@@ -42,14 +43,6 @@ pub async fn execute_staging_entry_bulk_operation(
     request: StagingEntryBulkOperationRequest,
     auth_context: AuthContext,
 ) -> Result<ApplicationResponse<Vec<BulkOperationResultItem>>, Report<BulkOperationError>> {
-    let reason = match request.action {
-        StagingEntryBulkAction::Void { reason } => reason,
-        StagingEntryBulkAction::Retry { reason } => {
-            return trigger_staging_entry_retry(&state, request.selection, reason, auth_context)
-                .await;
-        }
-    };
-
     let mut results = Vec::new();
 
     let staging_entries = match request.selection {
@@ -82,18 +75,23 @@ pub async fn execute_staging_entry_bulk_operation(
 
             db_staging_entries
         }
-        StagingEntryBulkSelection::Filters { filters } => state
-            .store
-            .list_staging_entries_by_profile_id(
-                &auth_context.profile_id,
-                ListStagingEntriesFilters::foreign_from(filters),
-                Some(bulk_operation_utils::get_query_limit(MAX_BULK_RECORDS)?),
-            )
-            .await
-            .change_context(BulkOperationError::InternalServerError)?
-            .into_iter()
-            .map(|view| view.staging_entry)
-            .collect(),
+        StagingEntryBulkSelection::Filters { filters } => match request.action {
+            StagingEntryBulkAction::Retry { reason } => {
+                return trigger_staging_entry_retry(&state, filters, reason, auth_context).await;
+            }
+            StagingEntryBulkAction::Void { .. } => state
+                .store
+                .list_staging_entries_by_profile_id(
+                    &auth_context.profile_id,
+                    ListStagingEntriesFilters::foreign_from(filters),
+                    Some(bulk_operation_utils::get_query_limit(MAX_BULK_RECORDS)?),
+                )
+                .await
+                .change_context(BulkOperationError::InternalServerError)?
+                .into_iter()
+                .map(|view| view.staging_entry)
+                .collect(),
+        },
     };
 
     if staging_entries.len() > MAX_BULK_RECORDS {
@@ -112,10 +110,26 @@ pub async fn execute_staging_entry_bulk_operation(
         },
     );
 
-    results.extend(
-        bulk_staging_entry_void_core(&state, unique_staging_entries, reason, auth_context.user_id)
-            .await,
-    );
+    results.extend(match request.action {
+        StagingEntryBulkAction::Void { reason } => {
+            bulk_staging_entry_void_core(
+                &state,
+                unique_staging_entries,
+                reason,
+                auth_context.user_id,
+            )
+            .await
+        }
+        StagingEntryBulkAction::Retry { reason } => {
+            bulk_staging_entry_retry_core(
+                &state,
+                unique_staging_entries,
+                reason,
+                auth_context.user_id,
+            )
+            .await
+        }
+    });
 
     Ok(ApplicationResponse::json(results))
 }
@@ -206,17 +220,10 @@ pub async fn execute_transaction_bulk_operation(
 
 async fn trigger_staging_entry_retry(
     state: &AppState,
-    selection: StagingEntryBulkSelection,
+    filters: ApiListStagingEntriesFilters,
     reason: Option<String>,
     auth_context: AuthContext,
 ) -> BulkOperationResponse<Vec<BulkOperationResultItem>> {
-    let filters = match selection {
-        StagingEntryBulkSelection::Filters { filters } => filters,
-        StagingEntryBulkSelection::Ids { .. } => {
-            return Err(Report::new(BulkOperationError::SelectionNotSupported));
-        }
-    };
-
     let transformation_history_ids = match filters.ingestion_history_id {
         Some(ingestion_history_id) => Some(
             state
@@ -381,6 +388,47 @@ async fn run_staging_entry_retry_job(
     });
 
     logging::info!("Staging entry retry finished for profile {}", profile_id);
+}
+
+async fn bulk_staging_entry_retry_core(
+    state: &AppState,
+    staging_entries: Vec<StagingEntry>,
+    reason: Option<String>,
+    modified_by: Option<String>,
+) -> Vec<BulkOperationResultItem> {
+    futures::stream::iter(staging_entries)
+        .map(|staging_entry| {
+            let reason = reason.clone();
+            let modified_by = modified_by.clone();
+            async move {
+                let entity_id = staging_entry.id.clone();
+                let logical_id = staging_entry.staging_entry_id.clone();
+
+                match staging_entry::retry_staging_entry_core(
+                    state,
+                    staging_entry,
+                    reason,
+                    modified_by,
+                )
+                .await
+                {
+                    Ok(Some(_)) => bulk_operation_utils::success_result_item(entity_id, logical_id),
+                    Ok(None) => bulk_operation_utils::skipped_result_item(
+                        entity_id,
+                        "Staging entry not retryable".to_string(),
+                        logical_id,
+                    ),
+                    Err(error) => bulk_operation_utils::failed_result_item(
+                        entity_id,
+                        error.current_context().to_string(),
+                        Some(logical_id),
+                    ),
+                }
+            }
+        })
+        .buffer_unordered(MAX_CONCURRENT_OPERATIONS)
+        .collect::<Vec<_>>()
+        .await
 }
 
 async fn bulk_staging_entry_void_core(

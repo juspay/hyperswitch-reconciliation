@@ -16,9 +16,6 @@ pub enum BulkOperationError {
 
     #[error("A staging entry retry is already in progress for this profile")]
     RetryAlreadyInProgress,
-
-    #[error("Staging entry retry supports only filter selection")]
-    SelectionNotSupported,
 }
 
 pub type BulkOperationResult<T> = Result<T, Report<BulkOperationError>>;
@@ -35,9 +32,6 @@ impl ErrorSwitchFrom<BulkOperationError> for ApiErrorPayload {
             }
             BulkOperationError::RetryAlreadyInProgress => {
                 Self::Conflict(ApiError::new("RE", 1402, error.to_string(), None))
-            }
-            BulkOperationError::SelectionNotSupported => {
-                Self::BadRequest(ApiError::new("RE", 1403, error.to_string(), None))
             }
         }
     }

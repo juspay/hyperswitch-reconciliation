@@ -20,7 +20,8 @@ use actix_web::test;
 use api_models::recon_rule::aging_config::AgingConfigApiRequest;
 use api_models::{
     bulk_operations::{
-        StagingEntryBulkAction, StagingEntryBulkOperationRequest, StagingEntryBulkSelection,
+        BulkOperationResultItem, BulkResultStatus, StagingEntryBulkAction,
+        StagingEntryBulkOperationRequest, StagingEntryBulkSelection,
     },
     entry::{EntryData, GetEntryResponse},
     staging_entry::{
@@ -1386,5 +1387,33 @@ async fn test_no_expectation_staging_entries_are_retried_by_filters() {
     assert!(matches!(
         untouched.data,
         StagingEntryData::NeedsManualReview(NeedsManualReviewData::NoExpectationEntryFound)
+    ));
+    let retry_by_ids_response = client
+        .post("/staging_entries/bulk_operations")
+        .with_auth(&token)
+        .json(&StagingEntryBulkOperationRequest {
+            action: StagingEntryBulkAction::Retry { reason: None },
+            selection: StagingEntryBulkSelection::Ids {
+                ids: vec![untouched.id.clone(), retried.id.clone()],
+            },
+        })
+        .send()
+        .await;
+    assert_eq!(retry_by_ids_response.status(), 200);
+    let results: Vec<BulkOperationResultItem> = retry_by_ids_response.json().await.unwrap();
+
+    let result_for = |id: &str| {
+        results
+            .iter()
+            .find(|result| result.primary_id == id)
+            .unwrap()
+    };
+    assert!(matches!(
+        result_for(&untouched.id).status,
+        BulkResultStatus::Success { .. }
+    ));
+    assert!(matches!(
+        result_for(&retried.id).status,
+        BulkResultStatus::Skipped { .. }
     ));
 }

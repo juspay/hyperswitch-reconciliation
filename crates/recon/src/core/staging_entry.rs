@@ -11,6 +11,7 @@ use api_models::{
     transformation::ApiTransformationConfigData,
     user::User,
 };
+use common_enums::DieselStagingEntryStatus;
 use common_types::{
     amount::{AmountResponse, AmountType},
     metadata_schema::{ExposedKeysProvider, ProcessingModeProvider},
@@ -634,44 +635,57 @@ pub async fn retry_staging_entry_core(
     existing_staging_entry: DieselStagingEntry,
     reason: Option<String>,
     modified_by: Option<String>,
-) -> StagingEntryResult<DieselStagingEntry> {
+) -> StagingEntryResult<Option<DieselStagingEntry>> {
+    if existing_staging_entry.status
+        != DieselStagingEntryStatus::NeedsManualReviewNoExpectationEntryFound
+    {
+        return Ok(None);
+    }
+
     let conn = state
         .store
         .write_conn()
         .await
         .change_context(StagingEntryError::InternalServerError)?;
 
-    conn.transaction(|conn| async move {
-        let archive_update = StagingEntryUpdate::DiscardUpdate {
-            original_data: existing_staging_entry.data.clone(),
-        };
+    let retry_staging_entry = conn
+        .transaction(|conn| async move {
+            let archive_update = StagingEntryUpdate::DiscardUpdate {
+                original_data: existing_staging_entry.data.clone(),
+            };
 
-        DieselStagingEntry::update_by_id(&conn, &existing_staging_entry.id, archive_update.into())
+            DieselStagingEntry::update_by_id(
+                &conn,
+                &existing_staging_entry.id,
+                archive_update.into(),
+            )
             .await
             .map_err(|e| {
                 logging::error!("Failed to archive old staging entry: {:?}", e);
                 *e.current_context()
             })?;
 
-        let retry_staging_entry_new = StagingEntryNew::new_versioned(
-            existing_staging_entry.clone(),
-            StagingEntryVersionUpdate::RetryUpdate {
-                data: StagingEntryData::V2(StagingEntryDataV2::Pending(PendingData::V1(
-                    PendingDataV1::Retried(RetriedData::V1(RetriedDataV1 { reason })),
-                ))),
-            },
-            modified_by,
-        );
+            let retry_staging_entry_new = StagingEntryNew::new_versioned(
+                existing_staging_entry.clone(),
+                StagingEntryVersionUpdate::RetryUpdate {
+                    data: StagingEntryData::V2(StagingEntryDataV2::Pending(PendingData::V1(
+                        PendingDataV1::Retried(RetriedData::V1(RetriedDataV1 { reason })),
+                    ))),
+                },
+                modified_by,
+            );
 
-        let db_staging_entry = retry_staging_entry_new.insert(&conn).await.map_err(|e| {
-            logging::error!("Failed to insert retry staging entry: {:?}", e);
-            *e.current_context()
-        })?;
+            let db_staging_entry = retry_staging_entry_new.insert(&conn).await.map_err(|e| {
+                logging::error!("Failed to insert retry staging entry: {:?}", e);
+                *e.current_context()
+            })?;
 
-        Result::<_, DatabaseError>::Ok(db_staging_entry)
-    })
-    .await
-    .change_context(StagingEntryError::InternalServerError)
+            Result::<_, DatabaseError>::Ok(db_staging_entry)
+        })
+        .await
+        .change_context(StagingEntryError::InternalServerError)?;
+
+    Ok(Some(retry_staging_entry))
 }
 
 pub async fn update_staging_entry(
