@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use api_models::flow_config::{FlowConfigCreateRequest, GetFlowConfigResponse};
-use common_types::flow::{FlowConfigData, FlowConfigDataV1};
+use api_models::flow_config::{
+    FlowConfigCreateRequest, GetFlowConfigResponse, RuleAdjacency as ApiRuleAdjacency,
+};
+use common_types::flow::{FlowConfigData, FlowConfigDataV1, RuleAdjacency};
 use diesel_models::{
     flow_config::FlowConfig,
     link_config::{LinkConfig, LinkConfigListFilter},
@@ -19,9 +21,17 @@ pub trait FlowConfigAdjacencyApiExt {
     fn to_diesel_model(self) -> FlowConfigData;
 }
 
-impl FlowConfigAdjacencyApiExt for HashMap<String, Vec<String>> {
+impl FlowConfigAdjacencyApiExt for Vec<ApiRuleAdjacency> {
     fn to_diesel_model(self) -> FlowConfigData {
-        FlowConfigData::V1(FlowConfigDataV1 { adjacency: self })
+        FlowConfigData::V1(FlowConfigDataV1 {
+            adjacency: self
+                .into_iter()
+                .map(|rule_adjacency| RuleAdjacency {
+                    rule_id: rule_adjacency.rule_id,
+                    link_config_ids: rule_adjacency.link_config_ids,
+                })
+                .collect(),
+        })
     }
 }
 
@@ -32,7 +42,14 @@ pub trait FlowConfigExt {
 impl FlowConfigExt for FlowConfig {
     fn to_api_response(self) -> GetFlowConfigResponse {
         let adjacency = match self.config_data {
-            FlowConfigData::V1(config_data) => config_data.adjacency,
+            FlowConfigData::V1(config_data) => config_data
+                .adjacency
+                .into_iter()
+                .map(|rule_adjacency| ApiRuleAdjacency {
+                    rule_id: rule_adjacency.rule_id,
+                    link_config_ids: rule_adjacency.link_config_ids,
+                })
+                .collect(),
         };
 
         GetFlowConfigResponse {
@@ -57,7 +74,11 @@ pub trait FlowConfigValidator {
 #[async_trait::async_trait]
 impl FlowConfigValidator for FlowConfigCreateRequest {
     async fn validate_with_db(&self, state: &AppState, profile_id: &str) -> FlowConfigResult<()> {
-        if !self.adjacency.contains_key(&self.anchor_rule_id) {
+        if !self
+            .adjacency
+            .iter()
+            .any(|rule_adjacency| rule_adjacency.rule_id == self.anchor_rule_id)
+        {
             return Err(invalid_flow_config(format!(
                 "Anchor rule {} must list at least one link config",
                 self.anchor_rule_id
@@ -74,9 +95,20 @@ impl FlowConfigValidator for FlowConfigCreateRequest {
             .map(|link_config| (link_config.id.as_str(), link_config))
             .collect();
 
+        let mut listed_rule_ids = HashSet::new();
         let mut listed_link_config_ids = HashSet::new();
         let mut next_rule_ids: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (rule_id, link_config_ids) in &self.adjacency {
+        for ApiRuleAdjacency {
+            rule_id,
+            link_config_ids,
+        } in &self.adjacency
+        {
+            if !listed_rule_ids.insert(rule_id) {
+                return Err(invalid_flow_config(format!(
+                    "Rule {rule_id} is listed more than once"
+                )));
+            }
+
             if link_config_ids.is_empty() {
                 return Err(invalid_flow_config(format!(
                     "Rule {rule_id} must list at least one link config"
