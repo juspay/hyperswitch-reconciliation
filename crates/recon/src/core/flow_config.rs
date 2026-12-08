@@ -1,7 +1,7 @@
 use api_models::flow_config::{
     FlowConfigCreateRequest, FlowConfigUpdateRequest, GetFlowConfigResponse,
 };
-use common_types::flow::{FlowConfigData, FlowConfigDataV1, ListFlowConfigsFilters};
+use common_types::flow::ListFlowConfigsFilters;
 use common_utils::auth::AuthContext;
 use diesel_models::flow_config::{FlowConfigNew, FlowConfigUpdate};
 use error_stack::ResultExt;
@@ -13,7 +13,7 @@ use crate::{
         flow_config::{FlowConfigError, FlowConfigResponse},
     },
     types::ApplicationResponse,
-    utils::flow_config::{FlowConfigExt, FlowConfigValidator},
+    utils::flow_config::{FlowConfigAdjacencyApiExt, FlowConfigExt, FlowConfigValidator},
     AppState,
 };
 
@@ -66,9 +66,7 @@ pub async fn create_flow_config(
         request.description,
         auth_context.profile_id,
         request.anchor_rule_id,
-        FlowConfigData::V1(FlowConfigDataV1 {
-            adjacency: request.adjacency,
-        }),
+        request.adjacency.to_diesel_model(),
     );
     let config = state
         .store
