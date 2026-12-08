@@ -124,6 +124,7 @@ pub async fn get_staging_entry_events(
                 ),
                 time_range: *time_range,
                 transformation_history_id: None,
+                ingestion_history_id: None,
                 entry_type: None,
                 currency: None,
                 staging_entry_id: None,

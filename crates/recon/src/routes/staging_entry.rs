@@ -209,7 +209,7 @@ pub async fn list_staging_entries_v2(
     tag = "Staging Entries",
     request_body = StagingEntryBulkOperationRequest,
     responses(
-        (status = 200, description = "Bulk operation processed", body = Vec<BulkOperationResultItem>),
+        (status = 200, description = "Bulk operation processed; a retry action is queued and returns no items", body = Vec<BulkOperationResultItem>),
         (status = 400, description = "Bad request - Invalid selection or action payload"),
         (status = 401, description = "Unauthorized - Invalid or missing JWT token"),
         (status = 404, description = "Resource not found"),

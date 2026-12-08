@@ -336,6 +336,7 @@ pub async fn list_linkable_staging_entries_for_transaction(
         entry_type: None,
         account_id: None,
         transformation_history_id: None,
+        ingestion_history_id: None,
         time_range: None,
         staging_entry_id: None,
     };

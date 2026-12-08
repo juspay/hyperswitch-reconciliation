@@ -135,6 +135,8 @@ pub async fn initialize_server(
 
     let (sx, rx) = watch::channel(ReconProcessorStatus::Stopped);
     let (linking_sx, linking_rx) = watch::channel(LinkingProcessorStatus::Stopped);
+    let (retry_jobs_sx, retry_jobs_rx) =
+        watch::channel(domain::staging_entry::StagingEntryRetryJobs::new());
 
     // Create encryption client
     let encryption_client = config
@@ -160,6 +162,7 @@ pub async fn initialize_server(
         ingestion,
         recon_processor_status: sx,
         linking_processor_status: linking_sx,
+        staging_entry_retry_jobs: retry_jobs_sx,
         encryption_client,
         user_client,
         api_key_hash_key,
@@ -169,6 +172,10 @@ pub async fn initialize_server(
     tokio::spawn(core::linking_processor::linking_processor(
         state.clone(),
         linking_rx,
+    ));
+    tokio::spawn(core::bulk_operations::staging_entry_retry_processor(
+        state.clone(),
+        retry_jobs_rx,
     ));
 
     // Bind to the configured address and port

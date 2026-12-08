@@ -35,6 +35,7 @@ pub enum PendingData {
 pub enum PendingDataV1 {
     New,
     Edited(EditedData),
+    Retried(RetriedData),
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -68,6 +69,17 @@ pub enum EditedData {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct EditedDataV1 {
     pub reason: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(tag = "retried_data_version", rename_all = "snake_case")]
+pub enum RetriedData {
+    V1(RetriedDataV1),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct RetriedDataV1 {
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]

@@ -3,18 +3,30 @@ use api_models::bulk_operations::{
     StagingEntryBulkSelection, TransactionBulkAction, TransactionBulkOperationRequest,
     TransactionBulkSelection,
 };
-use common_types::staging_entry::ListStagingEntriesFilters;
-use common_utils::auth::AuthContext;
+use common_enums::DieselStagingEntryStatus;
+use common_types::{
+    pagination::{CursorDirection, PaginationQuery, SortOrder},
+    staging_entry::{
+        ListStagingEntriesFilters, StagingEntryListFiltersV2, StagingEntryListSortField,
+    },
+    transformation::ListTransformationHistoryFilters,
+};
+use common_utils::{auth::AuthContext, date_time};
 use diesel_models::{staging_entry::StagingEntry, transaction::Transaction};
 use error_stack::{Report, ResultExt};
 use futures::StreamExt;
-use storage_impl::transaction::TransactionReadInterface;
+use recon_env::logging;
+use storage_impl::{
+    transaction::TransactionReadInterface, transformation::TransformationHistoryReadInterface,
+};
+use tokio::sync::watch;
 
-use std::collections::HashSet;
+use std::collections::{hash_map::Entry, HashSet};
 use std::ops::Not;
 
 use crate::core::{staging_entry, transaction};
-use crate::errors::bulk_operations::BulkOperationError;
+use crate::domain::staging_entry::{StagingEntryRetryJob, StagingEntryRetryJobs};
+use crate::errors::bulk_operations::{BulkOperationError, BulkOperationResponse};
 use crate::routes::AppState;
 use crate::types::{
     transformers::{ForeignFrom, ForeignInto},
@@ -30,6 +42,14 @@ pub async fn execute_staging_entry_bulk_operation(
     request: StagingEntryBulkOperationRequest,
     auth_context: AuthContext,
 ) -> Result<ApplicationResponse<Vec<BulkOperationResultItem>>, Report<BulkOperationError>> {
+    let reason = match request.action {
+        StagingEntryBulkAction::Void { reason } => reason,
+        StagingEntryBulkAction::Retry { reason } => {
+            return trigger_staging_entry_retry(&state, request.selection, reason, auth_context)
+                .await;
+        }
+    };
+
     let mut results = Vec::new();
 
     let staging_entries = match request.selection {
@@ -92,17 +112,10 @@ pub async fn execute_staging_entry_bulk_operation(
         },
     );
 
-    results.extend(match request.action {
-        StagingEntryBulkAction::Void { reason } => {
-            bulk_staging_entry_void_core(
-                &state,
-                unique_staging_entries,
-                reason,
-                auth_context.user_id,
-            )
-            .await
-        }
-    });
+    results.extend(
+        bulk_staging_entry_void_core(&state, unique_staging_entries, reason, auth_context.user_id)
+            .await,
+    );
 
     Ok(ApplicationResponse::json(results))
 }
@@ -189,6 +202,185 @@ pub async fn execute_transaction_bulk_operation(
     });
 
     Ok(ApplicationResponse::json(results))
+}
+
+async fn trigger_staging_entry_retry(
+    state: &AppState,
+    selection: StagingEntryBulkSelection,
+    reason: Option<String>,
+    auth_context: AuthContext,
+) -> BulkOperationResponse<Vec<BulkOperationResultItem>> {
+    let filters = match selection {
+        StagingEntryBulkSelection::Filters { filters } => filters,
+        StagingEntryBulkSelection::Ids { .. } => {
+            return Err(Report::new(BulkOperationError::SelectionNotSupported));
+        }
+    };
+
+    let transformation_history_ids = match filters.ingestion_history_id {
+        Some(ingestion_history_id) => Some(
+            state
+                .store
+                .list_history_with_config_by_profile_id(
+                    &auth_context.profile_id,
+                    ListTransformationHistoryFilters {
+                        transformation_id: None,
+                        ingestion_history_id: Some(ingestion_history_id),
+                        account_id: None,
+                        status: None,
+                        time_range: None,
+                    },
+                )
+                .await
+                .change_context(BulkOperationError::InternalServerError)?
+                .into_iter()
+                .map(|view| view.history.id)
+                .collect(),
+        ),
+        None => None,
+    };
+
+    let retry_job = StagingEntryRetryJob {
+        filters: StagingEntryListFiltersV2 {
+            status: Some(vec![
+                DieselStagingEntryStatus::NeedsManualReviewNoExpectationEntryFound,
+            ]),
+            entry_type: filters.entry_type,
+            account_ids: filters.account_id.map(|account_id| vec![account_id]),
+            transformation_config_ids: None,
+            transformation_history_id: filters.transformation_history_id,
+            transformation_history_ids,
+            currency: filters.currency,
+            time_range: filters.time_range,
+            staging_entry_id: filters.staging_entry_id,
+            order_id: None,
+        },
+        reason,
+        modified_by: auth_context.user_id,
+        created_at: date_time::now(),
+    };
+
+    let is_queued = state
+        .staging_entry_retry_jobs
+        .send_if_modified(
+            |retry_jobs| match retry_jobs.entry(auth_context.profile_id.clone()) {
+                Entry::Occupied(_) => false,
+                Entry::Vacant(vacant_entry) => {
+                    vacant_entry.insert(retry_job);
+                    true
+                }
+            },
+        );
+
+    if !is_queued {
+        return Err(Report::new(BulkOperationError::RetryAlreadyInProgress));
+    }
+
+    Ok(ApplicationResponse::json(Vec::new()))
+}
+
+pub async fn staging_entry_retry_processor(
+    state: AppState,
+    mut retry_jobs: watch::Receiver<StagingEntryRetryJobs>,
+) {
+    logging::info!("Staging entry retry processor task started");
+
+    loop {
+        let queued_job = retry_jobs
+            .borrow_and_update()
+            .iter()
+            .next()
+            .map(|(profile_id, retry_job)| (profile_id.clone(), retry_job.clone()));
+
+        match queued_job {
+            Some((profile_id, retry_job)) => {
+                run_staging_entry_retry_job(&state, &profile_id, retry_job).await;
+            }
+            None => {
+                if retry_jobs.changed().await.is_err() {
+                    logging::error!("Staging entry retry channel closed, exiting");
+                    break;
+                }
+            }
+        }
+    }
+
+    logging::info!("Staging entry retry processor task exiting");
+}
+
+async fn run_staging_entry_retry_job(
+    state: &AppState,
+    profile_id: &str,
+    retry_job: StagingEntryRetryJob,
+) {
+    const BATCH_SIZE: u16 = 1;
+
+    logging::info!("Staging entry retry started for profile {}", profile_id);
+
+    let mut cursor_id = None;
+
+    loop {
+        match state
+            .store
+            .list_staging_entries_v2(
+                profile_id,
+                retry_job.filters.clone(),
+                PaginationQuery {
+                    direction: CursorDirection::Next,
+                    sort_by: StagingEntryListSortField::Id { id: cursor_id },
+                    order: SortOrder::Asc,
+                    fetch_limit: BATCH_SIZE,
+                },
+            )
+            .await
+        {
+            Ok(page) => {
+                cursor_id = page.views.last().map(|view| view.staging_entry.id.clone());
+
+                // Versions created after the job was queued were already retried and failed again
+                for staging_entry in page
+                    .views
+                    .into_iter()
+                    .map(|view| view.staging_entry)
+                    .filter(|staging_entry| staging_entry.created_at < retry_job.created_at)
+                {
+                    logging::info!("Retrying staging entry {}", staging_entry.id);
+
+                    match staging_entry::retry_staging_entry_core(
+                        state,
+                        staging_entry,
+                        retry_job.reason.clone(),
+                        retry_job.modified_by.clone(),
+                    )
+                    .await
+                    {
+                        Ok(_) => {}
+                        Err(error) => {
+                            logging::error!("Failed to retry staging entry: {:?}", error);
+                        }
+                    }
+                }
+
+                if !page.has_more {
+                    break;
+                }
+            }
+            Err(error) => {
+                logging::error!(
+                    "Failed to list staging entries to retry for profile {}: {:?}",
+                    profile_id,
+                    error
+                );
+                break;
+            }
+        }
+    }
+
+    state.staging_entry_retry_jobs.send_modify(|retry_jobs| {
+        retry_jobs.remove(profile_id);
+    });
+
+    logging::info!("Staging entry retry finished for profile {}", profile_id);
 }
 
 async fn bulk_staging_entry_void_core(

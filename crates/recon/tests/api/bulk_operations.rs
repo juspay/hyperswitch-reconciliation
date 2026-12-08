@@ -566,6 +566,7 @@ async fn staging_entry_bulk_void_filters_by_status() {
                 entry_type: None,
                 account_id: Some(account_id),
                 transformation_history_id: None,
+                ingestion_history_id: None,
                 currency: None,
                 time_range: None,
                 staging_entry_id: None,

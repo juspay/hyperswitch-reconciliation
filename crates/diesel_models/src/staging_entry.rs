@@ -145,7 +145,8 @@ impl StagingEntryNew {
         let data = match update {
             StagingEntryVersionUpdate::ProcessedUpdate { data }
             | StagingEntryVersionUpdate::NeedsManualReview { data }
-            | StagingEntryVersionUpdate::VoidUpdate { data } => data,
+            | StagingEntryVersionUpdate::VoidUpdate { data }
+            | StagingEntryVersionUpdate::RetryUpdate { data } => data,
         };
 
         Self {
@@ -228,6 +229,7 @@ pub enum StagingEntryVersionUpdate {
     ProcessedUpdate { data: StagingEntryData },
     NeedsManualReview { data: StagingEntryData },
     VoidUpdate { data: StagingEntryData },
+    RetryUpdate { data: StagingEntryData },
 }
 
 #[derive(Debug, AsChangeset)]
