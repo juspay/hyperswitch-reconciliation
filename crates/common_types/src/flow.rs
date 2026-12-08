@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use common_enums::DieselEntryLinkFlowStatus;
 use diesel::{deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb};
@@ -20,7 +20,13 @@ pub enum FlowConfigData {
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
 pub struct FlowConfigDataV1 {
-    pub adjacency: HashMap<String, Vec<String>>,
+    pub adjacency: Vec<RuleAdjacency>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
+pub struct RuleAdjacency {
+    pub rule_id: String,
+    pub link_config_ids: Vec<String>,
 }
 
 impl FlowConfigData {
@@ -28,8 +34,8 @@ impl FlowConfigData {
         match self {
             Self::V1(config_data) => config_data
                 .adjacency
-                .values()
-                .flatten()
+                .iter()
+                .flat_map(|rule_adjacency| &rule_adjacency.link_config_ids)
                 .any(|listed_link_config_id| listed_link_config_id == link_config_id),
         }
     }
@@ -38,8 +44,8 @@ impl FlowConfigData {
         match self {
             Self::V1(config_data) => config_data
                 .adjacency
-                .values()
-                .flatten()
+                .iter()
+                .flat_map(|rule_adjacency| &rule_adjacency.link_config_ids)
                 .cloned()
                 .collect::<BTreeSet<_>>()
                 .into_iter()
@@ -51,8 +57,9 @@ impl FlowConfigData {
         match self {
             Self::V1(config_data) => config_data
                 .adjacency
-                .get(rule_id)
-                .map(Vec::as_slice)
+                .iter()
+                .find(|rule_adjacency| rule_adjacency.rule_id == rule_id)
+                .map(|rule_adjacency| rule_adjacency.link_config_ids.as_slice())
                 .unwrap_or_default(),
         }
     }
