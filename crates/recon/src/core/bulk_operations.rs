@@ -249,23 +249,38 @@ async fn trigger_staging_entry_retry(
         None => None,
     };
 
+    let filters = StagingEntryListFiltersV2 {
+        status: Some(vec![
+            DieselStagingEntryStatus::NeedsManualReviewNoExpectationEntryFound,
+        ]),
+        entry_type: filters.entry_type,
+        account_ids: filters.account_id.map(|account_id| vec![account_id]),
+        transformation_config_ids: None,
+        transformation_history_id: filters.transformation_history_id,
+        transformation_history_ids,
+        currency: filters.currency,
+        time_range: filters.time_range,
+        staging_entry_id: filters.staging_entry_id,
+        order_id: None,
+    };
+
+    let count = state
+        .store
+        .count_staging_entries_by_profile_and_filters(
+            &auth_context.profile_id,
+            filters.clone(),
+            None,
+        )
+        .await
+        .change_context(BulkOperationError::InternalServerError)?;
+    let total_entries =
+        u64::try_from(count).change_context(BulkOperationError::InternalServerError)?;
+
     let retry_job = StagingEntryRetryJob {
-        filters: StagingEntryListFiltersV2 {
-            status: Some(vec![
-                DieselStagingEntryStatus::NeedsManualReviewNoExpectationEntryFound,
-            ]),
-            entry_type: filters.entry_type,
-            account_ids: filters.account_id.map(|account_id| vec![account_id]),
-            transformation_config_ids: None,
-            transformation_history_id: filters.transformation_history_id,
-            transformation_history_ids,
-            currency: filters.currency,
-            time_range: filters.time_range,
-            staging_entry_id: filters.staging_entry_id,
-            order_id: None,
-        },
+        filters,
         reason,
         modified_by: auth_context.user_id,
+        total_entries,
         created_at: date_time::now(),
     };
 

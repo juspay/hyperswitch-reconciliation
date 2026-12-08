@@ -46,5 +46,6 @@ pub struct LinkingStatusResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct RetryStatusResponse {
     pub processor_status: RetryProcessorStatus,
-    pub no_expectation_staging_entries: u64,
+    pub queued_entries: u64,
+    pub pending_entries: u64,
 }

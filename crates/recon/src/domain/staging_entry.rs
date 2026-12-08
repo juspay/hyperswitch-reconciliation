@@ -11,6 +11,7 @@ pub struct StagingEntryRetryJob {
     pub filters: StagingEntryListFiltersV2,
     pub reason: Option<String>,
     pub modified_by: Option<String>,
+    pub total_entries: u64,
     pub created_at: PrimitiveDateTime,
 }
 

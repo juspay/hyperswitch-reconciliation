@@ -263,7 +263,7 @@ pub async fn get_linking_status(
         ("Bearer" = [])
     ),
     responses(
-        (status = 200, description = "Retry processor status and count of the profile's no-expectation staging entries", body = RetryStatusResponse),
+        (status = 200, description = "Retry processor status with the entries queued so far and those still pending in the running retry", body = RetryStatusResponse),
         (status = 401, description = "Unauthorized - invalid or missing JWT token"),
         (status = 500, description = "Internal server error"),
     ),

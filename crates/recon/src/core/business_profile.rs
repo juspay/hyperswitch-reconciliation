@@ -251,26 +251,38 @@ pub async fn get_retry_status(
     state: AppState,
     auth_context: AuthContext,
 ) -> BusinessProfileResult<RetryStatusResponse> {
-    let processor_status = if state
+    let retry_job = state
         .staging_entry_retry_jobs
         .borrow()
-        .contains_key(&auth_context.profile_id)
-    {
-        RetryProcessorStatus::Running
-    } else {
-        RetryProcessorStatus::Stopped
+        .get(&auth_context.profile_id)
+        .cloned();
+
+    let response = match retry_job {
+        Some(retry_job) => {
+            let count = state
+                .store
+                .count_staging_entries_by_profile_and_filters(
+                    &auth_context.profile_id,
+                    retry_job.filters,
+                    Some(retry_job.created_at),
+                )
+                .await
+                .change_context(BusinessProfileError::InternalServerError)?;
+            let pending_entries =
+                u64::try_from(count).change_context(BusinessProfileError::InternalServerError)?;
+
+            RetryStatusResponse {
+                processor_status: RetryProcessorStatus::Running,
+                queued_entries: retry_job.total_entries.saturating_sub(pending_entries),
+                pending_entries,
+            }
+        }
+        None => RetryStatusResponse {
+            processor_status: RetryProcessorStatus::Stopped,
+            queued_entries: 0,
+            pending_entries: 0,
+        },
     };
 
-    let count = state
-        .store
-        .count_no_expectation_staging_entries_by_profile(&auth_context.profile_id)
-        .await
-        .change_context(BusinessProfileError::InternalServerError)?;
-    let no_expectation_staging_entries =
-        u64::try_from(count).change_context(BusinessProfileError::InternalServerError)?;
-
-    Ok(ApplicationResponse::json(RetryStatusResponse {
-        processor_status,
-        no_expectation_staging_entries,
-    }))
+    Ok(ApplicationResponse::json(response))
 }
