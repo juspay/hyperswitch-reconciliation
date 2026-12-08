@@ -4,28 +4,27 @@ use api_models::{
         StagingEntryBulkSelection, TransactionBulkAction, TransactionBulkOperationRequest,
         TransactionBulkSelection,
     },
-    staging_entry::ApiListStagingEntriesFilters,
+    staging_entry::ApiStagingEntryListFiltersV2,
 };
 use common_enums::DieselStagingEntryStatus;
 use common_types::{
     pagination::{CursorDirection, PaginationQuery, SortOrder},
     staging_entry::{
-        ListStagingEntriesFilters, StagingEntryListFiltersV2, StagingEntryListSortField,
+        status::DomainStagingEntryStatus, StagingEntryListFiltersV2, StagingEntryListSortField,
     },
-    transformation::ListTransformationHistoryFilters,
 };
 use common_utils::{auth::AuthContext, date_time};
 use diesel_models::{staging_entry::StagingEntry, transaction::Transaction};
 use error_stack::{Report, ResultExt};
 use futures::StreamExt;
 use recon_env::logging;
-use storage_impl::{
-    transaction::TransactionReadInterface, transformation::TransformationHistoryReadInterface,
-};
+use storage_impl::transaction::TransactionReadInterface;
 use tokio::sync::watch;
 
 use std::collections::{hash_map::Entry, HashSet};
 use std::ops::Not;
+
+use strum::IntoEnumIterator;
 
 use crate::core::{staging_entry, transaction};
 use crate::domain::staging_entry::{StagingEntryRetryJob, StagingEntryRetryJobs};
@@ -79,17 +78,24 @@ pub async fn execute_staging_entry_bulk_operation(
         }
         StagingEntryBulkSelection::Filters { filters } => match request.action {
             StagingEntryBulkAction::RetryManualReview { reason } => {
-                return trigger_staging_entry_retry(&state, filters, reason, auth_context).await;
+                return trigger_staging_entry_retry(&state, *filters, reason, auth_context).await;
             }
             StagingEntryBulkAction::Void { .. } => state
                 .store
-                .list_staging_entries_by_profile_id(
+                .list_staging_entries_v2(
                     &auth_context.profile_id,
-                    ListStagingEntriesFilters::foreign_from(filters),
-                    Some(bulk_operation_utils::get_query_limit(MAX_BULK_RECORDS)?),
+                    StagingEntryListFiltersV2::foreign_from(*filters),
+                    PaginationQuery {
+                        direction: CursorDirection::Next,
+                        sort_by: StagingEntryListSortField::Id { id: None },
+                        order: SortOrder::Asc,
+                        fetch_limit: u16::try_from(MAX_BULK_RECORDS + 1)
+                            .change_context(BulkOperationError::InternalServerError)?,
+                    },
                 )
                 .await
                 .change_context(BulkOperationError::InternalServerError)?
+                .views
                 .into_iter()
                 .map(|view| view.staging_entry)
                 .collect(),
@@ -222,46 +228,22 @@ pub async fn execute_transaction_bulk_operation(
 
 async fn trigger_staging_entry_retry(
     state: &AppState,
-    filters: ApiListStagingEntriesFilters,
+    filters: ApiStagingEntryListFiltersV2,
     reason: Option<String>,
     auth_context: AuthContext,
 ) -> BulkOperationResponse<Vec<BulkOperationResultItem>> {
-    let transformation_history_ids = match filters.ingestion_history_id {
-        Some(ingestion_history_id) => Some(
-            state
-                .store
-                .list_history_with_config_by_profile_id(
-                    &auth_context.profile_id,
-                    ListTransformationHistoryFilters {
-                        transformation_id: None,
-                        ingestion_history_id: Some(ingestion_history_id),
-                        account_id: None,
-                        status: None,
-                        time_range: None,
-                    },
-                )
-                .await
-                .change_context(BulkOperationError::InternalServerError)?
-                .into_iter()
-                .map(|view| view.history.id)
-                .collect(),
-        ),
-        None => None,
-    };
+    let filters = StagingEntryListFiltersV2::foreign_from(filters);
 
     let filters = StagingEntryListFiltersV2 {
-        status: Some(vec![
-            DieselStagingEntryStatus::NeedsManualReviewNoExpectationEntryFound,
-        ]),
-        entry_type: filters.entry_type,
-        account_ids: filters.account_id.map(|account_id| vec![account_id]),
-        transformation_config_ids: None,
-        transformation_history_id: filters.transformation_history_id,
-        transformation_history_ids,
-        currency: filters.currency,
-        time_range: filters.time_range,
-        staging_entry_id: filters.staging_entry_id,
-        order_id: None,
+        status: Some(
+            filters
+                .status
+                .unwrap_or_else(|| DieselStagingEntryStatus::iter().collect())
+                .into_iter()
+                .filter(|status| DomainStagingEntryStatus::from(*status).is_retryable())
+                .collect(),
+        ),
+        ..filters
     };
 
     let retry_job = StagingEntryRetryJob {

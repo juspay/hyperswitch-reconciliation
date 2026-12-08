@@ -19,8 +19,8 @@ use api_models::{
     },
     recon_rule::aging_config::AgingConfigApiRequest,
     staging_entry::{
-        ApiListStagingEntriesFilters, GetStagingEntryResponse, NeedsManualReviewData,
-        PendingData as ApiPendingData, StagingEntryCreateRequest,
+        ApiStagingEntryListFiltersV2, ApiStagingEntryStatus, GetStagingEntryResponse,
+        NeedsManualReviewData, PendingData as ApiPendingData, StagingEntryCreateRequest,
         StagingEntryData as ApiStagingEntryData,
     },
     transaction::{
@@ -566,16 +566,10 @@ async fn staging_entry_bulk_void_filters_by_status() {
             reason: Some("Void filtered entries".to_string()),
         },
         selection: StagingEntryBulkSelection::Filters {
-            filters: ApiListStagingEntriesFilters {
-                status: None,
-                entry_type: None,
-                account_id: Some(account_id),
-                transformation_history_id: None,
-                ingestion_history_id: None,
-                currency: None,
-                time_range: None,
-                staging_entry_id: None,
-            },
+            filters: Box::new(ApiStagingEntryListFiltersV2 {
+                account_ids: Some(vec![account_id]),
+                ..Default::default()
+            }),
         },
     };
 
@@ -670,16 +664,13 @@ async fn staging_entry_bulk_retry_manual_review_entries() {
                 reason: Some("Transaction file uploaded".to_string()),
             },
             selection: StagingEntryBulkSelection::Filters {
-                filters: ApiListStagingEntriesFilters {
-                    status: None,
-                    entry_type: None,
-                    account_id: None,
-                    transformation_history_id: Some("trans_his_retry".to_string()),
-                    ingestion_history_id: None,
-                    currency: None,
-                    time_range: None,
-                    staging_entry_id: None,
-                },
+                filters: Box::new(ApiStagingEntryListFiltersV2 {
+                    status: Some(vec![ApiStagingEntryStatus::NeedsManualReview(Some(
+                        common_types::staging_entry::status::StagingEntryManualReviewData::NoExpectationEntryFound,
+                    ))]),
+                    transformation_history_ids: Some(vec!["trans_his_retry".to_string()]),
+                    ..Default::default()
+                }),
             },
         })
         .send()

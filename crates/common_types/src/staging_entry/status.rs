@@ -131,23 +131,6 @@ impl StagingEntryManualReviewData {
     }
 }
 
-impl StagingEntryManualReviewData {
-    pub fn is_retryable(self) -> bool {
-        match self {
-            Self::NoExpectationEntryFound => true,
-            Self::NoRulesFound
-            | Self::MissingSearchIdentifierValue
-            | Self::DuplicateEntry
-            | Self::MultipleExpectedEntriesFound
-            | Self::MissingMatchField
-            | Self::CurrencyMismatch
-            | Self::MissingUniqueField
-            | Self::MissingGroupingField
-            | Self::InternalError => false,
-        }
-    }
-}
-
 impl DomainStagingEntryStatus {
     pub fn is_linkable(self) -> bool {
         match self {
@@ -165,7 +148,7 @@ impl DomainStagingEntryStatus {
 
     pub fn is_retryable(self) -> bool {
         match self {
-            Self::NeedsManualReview(manual_review_data) => manual_review_data.is_retryable(),
+            Self::NeedsManualReview(_) => true,
             Self::Pending | Self::Processed | Self::Void | Self::Archived => false,
         }
     }
