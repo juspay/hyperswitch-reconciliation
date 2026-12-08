@@ -14,11 +14,13 @@ use utoipa::ToSchema;
     strum::EnumIter,
     strum::VariantNames,
     ToSchema,
+    Default,
 )]
 #[recon_derive::diesel_enum(storage_type = "text")]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum DieselEntryLinkFlowStatus {
+    #[default]
     Pending,
     Processed,
     FailedInternalError,
