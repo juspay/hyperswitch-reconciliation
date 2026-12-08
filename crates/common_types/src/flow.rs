@@ -84,7 +84,8 @@ impl From<&EntryLinkFlowDataV1> for DomainEntryLinkFlowStatus {
                     FlowProcessingErrorTypeV1::NoFlowConfigFound => {
                         EntryLinkFlowFailureReason::NoFlowConfigFound
                     }
-                    FlowProcessingErrorTypeV1::InternalError { .. } => {
+                    FlowProcessingErrorTypeV1::InternalError { .. }
+                    | FlowProcessingErrorTypeV1::MaxFlowDepthExceeded => {
                         EntryLinkFlowFailureReason::InternalError
                     }
                 })
@@ -125,4 +126,5 @@ pub enum FlowProcessingErrorType {
 pub enum FlowProcessingErrorTypeV1 {
     NoFlowConfigFound,
     InternalError { message: String },
+    MaxFlowDepthExceeded,
 }
