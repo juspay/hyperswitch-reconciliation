@@ -10,7 +10,7 @@ use diesel_models::{
     flow_config::FlowConfig,
     transaction_flow::{TransactionFlow, TransactionFlowNew, TransactionFlowUpdate},
 };
-use error_stack::ResultExt;
+use error_stack::{Report, ResultExt};
 use recon_domain_models::entry_link::DomainEntryLink;
 use recon_env::logging;
 use storage_impl::{
@@ -19,8 +19,8 @@ use storage_impl::{
 
 use crate::{
     domain::flow_processor::{
-        max_flow_depth_exceeded, EntryLinkFlowContext, ExtendedTransactionFlow,
-        FlowProcessingError, FlowProcessingResult, FlowProcessor, MAX_FLOW_DEPTH,
+        EntryLinkFlowContext, ExtendedTransactionFlow, FlowProcessingError, FlowProcessingResult,
+        FlowProcessor, MAX_FLOW_DEPTH,
     },
     routes::AppState,
 };
@@ -211,7 +211,7 @@ impl<'a> FlowGraph<'a> {
         while !frontier.is_empty() {
             depth += 1;
             if depth > MAX_FLOW_DEPTH {
-                return Err(max_flow_depth_exceeded());
+                return Err(Report::new(FlowProcessingError::MaxFlowDepthExceeded));
             }
 
             let edges = state
@@ -277,7 +277,7 @@ impl<'a> FlowGraph<'a> {
         while !frontier.is_empty() {
             depth += 1;
             if depth > MAX_FLOW_DEPTH {
-                return Err(max_flow_depth_exceeded());
+                return Err(Report::new(FlowProcessingError::MaxFlowDepthExceeded));
             }
 
             let edges = state
