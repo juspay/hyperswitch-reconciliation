@@ -78,7 +78,7 @@ pub async fn execute_staging_entry_bulk_operation(
             db_staging_entries
         }
         StagingEntryBulkSelection::Filters { filters } => match request.action {
-            StagingEntryBulkAction::Retry { reason } => {
+            StagingEntryBulkAction::RetryNoExpectation { reason } => {
                 return trigger_staging_entry_retry(&state, filters, reason, auth_context).await;
             }
             StagingEntryBulkAction::Void { .. } => state
@@ -122,7 +122,7 @@ pub async fn execute_staging_entry_bulk_operation(
             )
             .await
         }
-        StagingEntryBulkAction::Retry { reason } => {
+        StagingEntryBulkAction::RetryNoExpectation { reason } => {
             bulk_staging_entry_retry_core(
                 &state,
                 unique_staging_entries,
@@ -264,23 +264,10 @@ async fn trigger_staging_entry_retry(
         order_id: None,
     };
 
-    let count = state
-        .store
-        .count_staging_entries_by_profile_and_filters(
-            &auth_context.profile_id,
-            filters.clone(),
-            None,
-        )
-        .await
-        .change_context(BulkOperationError::InternalServerError)?;
-    let total_entries =
-        u64::try_from(count).change_context(BulkOperationError::InternalServerError)?;
-
     let retry_job = StagingEntryRetryJob {
         filters,
         reason,
         modified_by: auth_context.user_id,
-        total_entries,
         created_at: date_time::now(),
     };
 

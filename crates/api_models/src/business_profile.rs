@@ -1,4 +1,4 @@
-use common_enums::{LinkingProcessorStatus, ReconProcessorStatus, RetryProcessorStatus};
+use common_enums::{LinkingProcessorStatus, ReconProcessorStatus};
 use common_types::timezone::Timezone;
 use common_utils::crypto::EncryptableName;
 use common_utils::id_type::MerchantId;
@@ -40,12 +40,5 @@ pub struct ReconStatusResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct LinkingStatusResponse {
     pub processor_status: LinkingProcessorStatus,
-    pub pending_entries: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct RetryStatusResponse {
-    pub processor_status: RetryProcessorStatus,
-    pub queued_entries: u64,
     pub pending_entries: u64,
 }

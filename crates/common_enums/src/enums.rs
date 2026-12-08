@@ -1175,29 +1175,6 @@ pub enum ReconProcessorStatus {
     Stopped,
 }
 
-/// Status for the staging entry retry processor of a profile
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Eq,
-    Hash,
-    PartialEq,
-    serde::Deserialize,
-    serde::Serialize,
-    strum::Display,
-    strum::EnumString,
-    strum::EnumIter,
-    strum::VariantNames,
-    ToSchema,
-)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum RetryProcessorStatus {
-    Running,
-    Stopped,
-}
-
 /// Status of a merchant API key. Expiry is derived from `expires_at`, not stored here.
 #[derive(
     Clone,

@@ -14,7 +14,6 @@ use diesel::dsl::{case_when, count_star};
 use diesel::{debug_query, pg::Pg, prelude::*};
 use error_stack::ResultExt;
 use recon_env::logging;
-use time::PrimitiveDateTime;
 
 const STAGING_ENTRY_BATCH_CHUNK_SIZE: usize = 1000;
 
@@ -396,79 +395,6 @@ impl StagingEntry {
         .change_context(errors::DatabaseError::Others)
         .attach_with(|| {
             format!("Error while counting pending staging entries for profile_id: {profile_id}")
-        })
-    }
-
-    pub async fn count_by_profile_and_filters(
-        conn: &impl ReadConnection,
-        profile_id: &str,
-        filters: StagingEntryListFiltersV2,
-        created_before: Option<PrimitiveDateTime>,
-    ) -> StorageResult<i64> {
-        let mut query = dsl::staging_entry
-            .filter(dsl::profile_id.eq(profile_id.to_owned()))
-            .into_boxed();
-
-        if let Some(created_before) = created_before {
-            query = query.filter(dsl::created_at.lt(created_before));
-        }
-
-        if let Some(status) = filters.status {
-            query = query.filter(dsl::status.eq_any(status));
-        }
-
-        if let Some(entry_type) = filters.entry_type {
-            query = query.filter(dsl::balance_direction.eq_any(entry_type));
-        }
-
-        if let Some(account_ids) = filters.account_ids {
-            query = query.filter(dsl::account_id.eq_any(account_ids));
-        }
-
-        if let Some(currency) = filters.currency {
-            query = query.filter(dsl::currency.eq_any(currency));
-        }
-
-        if let Some(transformation_config_ids) = filters.transformation_config_ids {
-            query = query.filter(dsl::transformation_config_id.eq_any(transformation_config_ids));
-        }
-
-        if let Some(transformation_history_id) = filters.transformation_history_id {
-            query = query.filter(dsl::transformation_history_id.eq(transformation_history_id));
-        }
-
-        if let Some(transformation_history_ids) = filters.transformation_history_ids {
-            query = query.filter(dsl::transformation_history_id.eq_any(transformation_history_ids));
-        }
-
-        if let Some(time_range) = filters.time_range {
-            query = query.filter(dsl::effective_at.ge(time_range.start_time));
-
-            if let Some(end_time) = time_range.end_time {
-                query = query.filter(dsl::effective_at.le(end_time));
-            }
-        }
-
-        if let Some(staging_entry_id) = filters.staging_entry_id {
-            query = query.filter(dsl::staging_entry_id.eq(staging_entry_id));
-        }
-
-        if let Some(order_id) = filters.order_id {
-            query = query.filter(dsl::entry_identifier.eq(order_id));
-        }
-
-        let query = query.count();
-
-        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
-
-        generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-            query.get_result_async::<i64>(conn.inner()),
-            generics::db_metrics::DatabaseOperation::Count,
-        )
-        .await
-        .change_context(errors::DatabaseError::Others)
-        .attach_with(|| {
-            format!("Error while counting staging entries for profile_id: {profile_id}")
         })
     }
 

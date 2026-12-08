@@ -1,7 +1,7 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::business_profile::{
     BusinessProfileCreateRequest, BusinessProfileResponse, BusinessProfileUpdateRequest,
-    LinkingStatusResponse, ReconStatusResponse, RetryStatusResponse,
+    LinkingStatusResponse, ReconStatusResponse,
 };
 use common_types::permissions::Permission;
 use utoipa::OpenApi;
@@ -29,7 +29,6 @@ use crate::{
         update_business_profile,
         get_recon_status,
         get_linking_status,
-        get_retry_status,
     ),
     components(
         schemas(
@@ -38,7 +37,6 @@ use crate::{
             BusinessProfileResponse,
             ReconStatusResponse,
             LinkingStatusResponse,
-            RetryStatusResponse,
         )
     ),
     tags(
@@ -248,37 +246,6 @@ pub async fn get_linking_status(
         &http_req,
         state,
         |state, auth| async move { core::business_profile::get_linking_status(state, auth).await },
-    )
-    .await
-}
-
-#[utoipa::path(
-    get,
-    path = "/business_profiles/{profile_id}/retry_processor/status",
-    tag = "Business Profile",
-    params(
-        ("profile_id" = String, Path, description = "Unique identifier of the business profile"),
-    ),
-    security(
-        ("Bearer" = [])
-    ),
-    responses(
-        (status = 200, description = "Retry processor status with the entries queued so far and those still pending in the running retry", body = RetryStatusResponse),
-        (status = 401, description = "Unauthorized - invalid or missing JWT token"),
-        (status = 500, description = "Internal server error"),
-    ),
-)]
-pub async fn get_retry_status(
-    state: web::Data<AppState>,
-    path: web::Path<String>,
-    http_req: HttpRequest,
-) -> impl Responder {
-    let profile_id = path.into_inner();
-    api::server_wrap(
-        JwtAuth::with_profile(profile_id, Permission::ProfileReconStagingEntryRead),
-        &http_req,
-        state,
-        |state, auth| async move { core::business_profile::get_retry_status(state, auth).await },
     )
     .await
 }

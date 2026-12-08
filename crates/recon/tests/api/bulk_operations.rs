@@ -666,7 +666,7 @@ async fn staging_entry_bulk_retry_no_expectation_entries() {
         .post("/staging_entries/bulk_operations")
         .with_auth(&token)
         .json(&StagingEntryBulkOperationRequest {
-            action: StagingEntryBulkAction::Retry {
+            action: StagingEntryBulkAction::RetryNoExpectation {
                 reason: Some("Transaction file uploaded".to_string()),
             },
             selection: StagingEntryBulkSelection::Filters {
@@ -732,7 +732,7 @@ async fn staging_entry_bulk_retry_no_expectation_entries() {
         .post("/staging_entries/bulk_operations")
         .with_auth(&token)
         .json(&StagingEntryBulkOperationRequest {
-            action: StagingEntryBulkAction::Retry { reason: None },
+            action: StagingEntryBulkAction::RetryNoExpectation { reason: None },
             selection: StagingEntryBulkSelection::Ids {
                 ids: vec![untouched.id.clone(), retried.id.clone()],
             },

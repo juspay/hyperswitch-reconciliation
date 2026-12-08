@@ -14,8 +14,6 @@ use diesel_models::{
     StorageResult,
 };
 
-use time::PrimitiveDateTime;
-
 use super::Store;
 
 impl Store {
@@ -105,16 +103,6 @@ impl Store {
     ) -> StorageResult<i64> {
         let conn = self.read_conn().await?;
         StagingEntry::count_pending_by_profile(&conn, profile_id).await
-    }
-
-    pub async fn count_staging_entries_by_profile_and_filters(
-        &self,
-        profile_id: &str,
-        filters: StagingEntryListFiltersV2,
-        created_before: Option<PrimitiveDateTime>,
-    ) -> StorageResult<i64> {
-        let conn = self.read_conn().await?;
-        StagingEntry::count_by_profile_and_filters(&conn, profile_id, filters, created_before).await
     }
 
     pub async fn aggregate_staging_entry_status_counts_by_account(
