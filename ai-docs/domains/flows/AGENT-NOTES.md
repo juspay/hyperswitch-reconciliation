@@ -80,7 +80,7 @@ Flows follow linking's two failure paths.
 
 Paths are relative to the repository root.
 
-- `crates/recon/src/domain/flow_processor.rs`: pipeline, `MAX_FLOW_DEPTH`, failure recording, context types, `FlowProcessor` trait.
+- `crates/recon/src/domain/flow_processor.rs`: pipeline, `MAX_FLOW_DEPTH`, failure recording, context types, `EntryLinkProcessor` trait.
 - `crates/recon/src/domain/flow_processor/flow_orchestration.rs`: active config selection.
 - `crates/recon/src/domain/flow_processor/implementations.rs`: anchor search, downstream walk, and the atomic commit. `implementations/flow_paths.rs` lists paths and diffs them against stored rows (unit-tested).
 - `crates/recon/src/core/flow_processor.rs` and `crates/recon/src/routes/flow_processor.rs`: worker loop, admin status and inline processing, JWT enqueue.
