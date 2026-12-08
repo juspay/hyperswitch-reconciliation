@@ -36,7 +36,7 @@ For one pending entry link L with upstream transaction U:
 1. `flow_orchestration` lists the profile's active configs and keeps those whose adjacency lists L's link config under any rule. If none does, L records `no_flow_config_found`.
 2. For each config, find the anchors. U is the anchor if L's link config is listed under the anchor rule. Otherwise walk upstream from U through the config's link configs; an edge whose link config is listed under the anchor rule makes its upstream transaction an anchor.
 3. Walk downstream from the anchors, list every complete path, and diff the paths against the stored rows for (config, anchor).
-4. In one DB transaction, insert new paths, extend stored rows, and mark L `processed`.
+4. In one DB transaction covering every config, insert new paths, extend stored rows, and mark L `processed`.
 
 - **Every link refreshes its anchors in full** instead of appending its own edge. The result doesn't depend on processing order. Walks read every link, not only processed ones, so a refresh also picks up links that were missed, for example links processed while the config was inactive.
 - No anchor found is a success: L's upstream chain is incomplete, and the upstream link refreshes the anchor, L's edge included, when it is processed.
@@ -80,9 +80,9 @@ Flows follow linking's two failure paths.
 
 Paths are relative to the repository root.
 
-- `crates/recon/src/domain/flow_processor.rs`: pipeline, `MAX_FLOW_DEPTH`, failure recording, context types, `FlowProcessor` trait.
+- `crates/recon/src/domain/flow_processor.rs`: pipeline and its commit transaction, `MAX_FLOW_DEPTH`, failure recording, context types, `FlowProcessor` trait.
 - `crates/recon/src/domain/flow_processor/flow_orchestration.rs`: active config selection.
-- `crates/recon/src/domain/flow_processor/implementations.rs`: anchor search, downstream walk, and the atomic commit. `implementations/flow_paths.rs` lists paths and diffs them against stored rows (unit-tested).
+- `crates/recon/src/domain/flow_processor/implementations.rs`: `FlowProcessor` for `FlowConfig` (anchor search and downstream walk) and each context's writes. `implementations/flow_paths.rs` lists paths and diffs them against stored rows (unit-tested).
 - `crates/recon/src/core/flow_processor.rs` and `crates/recon/src/routes/flow_processor.rs`: worker loop, admin status and inline processing, JWT enqueue.
 - `crates/recon/src/core/flow_config.rs`, `crates/recon/src/routes/flow_config.rs`, and `crates/recon/src/utils/flow_config.rs`: config API, validation (unit-tested), and API conversion.
 - `crates/recon/src/utils/flow_processor.rs`, `crates/recon/src/errors/flow_processor.rs`, and `crates/recon/src/errors/flow_config.rs`: failure macro and API errors.
