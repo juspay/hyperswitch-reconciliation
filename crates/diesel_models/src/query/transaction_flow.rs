@@ -9,13 +9,13 @@ use crate::{
     errors::DatabaseError,
     query::generics,
     schema::transaction_flow,
-    transaction_flow::{DieselTransactionFlow, TransactionFlowNew, TransactionFlowUpdateInternal},
+    transaction_flow::{TransactionFlow, TransactionFlowNew, TransactionFlowUpdateInternal},
     StorageResult,
 };
 
 const TRANSACTION_FLOW_BATCH_CHUNK_SIZE: usize = 1000;
 
-impl DieselTransactionFlow {
+impl TransactionFlow {
     pub async fn list_by_config_and_anchors(
         conn: &impl ReadConnection,
         flow_config_id: &str,
@@ -69,14 +69,14 @@ impl DieselTransactionFlow {
 }
 
 impl TransactionFlowNew {
-    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<DieselTransactionFlow> {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<TransactionFlow> {
         generics::generic_insert(conn, self).await
     }
 
     pub async fn bulk_insert_chunked(
         conn: &impl WriteConnection,
         transaction_flows: Vec<Self>,
-    ) -> StorageResult<Vec<DieselTransactionFlow>> {
+    ) -> StorageResult<Vec<TransactionFlow>> {
         if transaction_flows.is_empty() {
             return Ok(Vec::new());
         }
@@ -84,7 +84,7 @@ impl TransactionFlowNew {
         let transaction_flow_count = transaction_flows.len();
 
         conn.transaction(|conn| async move {
-            let mut inserted_transaction_flows: Vec<DieselTransactionFlow> =
+            let mut inserted_transaction_flows: Vec<TransactionFlow> =
                 Vec::with_capacity(transaction_flow_count);
 
             for (chunk_idx, chunk) in
@@ -94,7 +94,7 @@ impl TransactionFlowNew {
                 let query = diesel::insert_into(transaction_flow::table).values(chunk);
                 logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
-                let rows: Vec<DieselTransactionFlow> =
+                let rows: Vec<TransactionFlow> =
                     generics::db_metrics::track_database_call::<transaction_flow::table, _, _>(
                         query.get_results_async(conn.inner()),
                         generics::db_metrics::DatabaseOperation::Insert,

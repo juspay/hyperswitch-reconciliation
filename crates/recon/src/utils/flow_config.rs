@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use api_models::flow_config::{FlowConfigCreateRequest, GetFlowConfigResponse};
-use common_types::flow::FlowConfigData;
+use common_types::flow::{FlowConfigData, FlowConfigDataV1};
 use diesel_models::{
     flow_config::FlowConfig,
     link_config::{LinkConfig, LinkConfigListFilter},
@@ -14,6 +14,16 @@ use crate::{
     errors::flow_config::{FlowConfigError, FlowConfigResult},
     AppState,
 };
+
+pub trait FlowConfigAdjacencyApiExt {
+    fn to_diesel_model(self) -> FlowConfigData;
+}
+
+impl FlowConfigAdjacencyApiExt for HashMap<String, Vec<String>> {
+    fn to_diesel_model(self) -> FlowConfigData {
+        FlowConfigData::V1(FlowConfigDataV1 { adjacency: self })
+    }
+}
 
 pub trait FlowConfigExt {
     fn to_api_response(self) -> GetFlowConfigResponse;

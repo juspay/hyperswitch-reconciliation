@@ -3,7 +3,7 @@ use common_types::flow::{
     status::DomainEntryLinkFlowStatus, EntryLinkFlowData, EntryLinkFlowDataV1, FlowFailureData,
     FlowFailureDataV1, FlowProcessingErrorType, FlowProcessingErrorTypeV1,
 };
-use diesel_models::entry_link::DieselEntryLink;
+use diesel_models::entry_link::EntryLink as DieselEntryLink;
 use time::PrimitiveDateTime;
 
 #[derive(Clone, Debug, serde::Serialize)]
