@@ -1,6 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::flow_config::{
-    FlowConfigCreateRequest, FlowConfigUpdateRequest, GetFlowConfigResponse,
+    FlowConfigCreateRequest, FlowConfigUpdateRequest, GetFlowConfigResponse, RuleAdjacency,
 };
 use common_types::{flow::ListFlowConfigsFilters, permissions::Permission};
 use utoipa::OpenApi;
@@ -14,7 +14,12 @@ use crate::{
 #[derive(OpenApi)]
 #[openapi(
     paths(create_flow_config, update_flow_config, get_flow_config_by_id, list_flow_configs_by_profile_id),
-    components(schemas(FlowConfigCreateRequest, FlowConfigUpdateRequest, GetFlowConfigResponse)),
+    components(schemas(
+        FlowConfigCreateRequest,
+        FlowConfigUpdateRequest,
+        GetFlowConfigResponse,
+        RuleAdjacency
+    )),
     tags((name = "Flow Configs", description = "Transaction flow configuration management endpoints")),
 )]
 pub struct FlowConfigApi;
