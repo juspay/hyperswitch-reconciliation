@@ -34,8 +34,8 @@ impl FlowConfigData {
         match self {
             Self::V1(config_data) => config_data
                 .adjacency
-                .values()
-                .flatten()
+                .iter()
+                .flat_map(|rule_adjacency| &rule_adjacency.link_config_ids)
                 .any(|listed_link_config_id| listed_link_config_id == link_config_id),
         }
     }
@@ -44,8 +44,8 @@ impl FlowConfigData {
         match self {
             Self::V1(config_data) => config_data
                 .adjacency
-                .values()
-                .flatten()
+                .iter()
+                .flat_map(|rule_adjacency| &rule_adjacency.link_config_ids)
                 .cloned()
                 .collect::<BTreeSet<_>>()
                 .into_iter()
@@ -57,8 +57,9 @@ impl FlowConfigData {
         match self {
             Self::V1(config_data) => config_data
                 .adjacency
-                .get(rule_id)
-                .map(Vec::as_slice)
+                .iter()
+                .find(|rule_adjacency| rule_adjacency.rule_id == rule_id)
+                .map(|rule_adjacency| rule_adjacency.link_config_ids.as_slice())
                 .unwrap_or_default(),
         }
     }
