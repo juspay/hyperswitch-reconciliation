@@ -8,7 +8,7 @@
   - Entry: `Pending` → `Expected` → `Posted` (or `Mismatched`)
 - **No Direct Entry Creation**: Entries should typically come from staging entries, not created directly
 - **Soft Deletes Only**: Entries use `discarded_at` and `discarded_status` - never hard delete
-- **Balance Reversal on Archive**: When entries are archived, account balances are automatically reversed via `update_account_balance_to_archived`
+- **Balance Reversal on Archive**: Archiving an entry registers the reversal of its original balance effect in the `AccountBalanceAccumulator`; the account row is only updated when the accumulator is flushed (see the balance persistence gotcha below)
 - **Amount Validation**: All amounts must be positive - use BalanceDirection for debit/credit
 - **Effective Timestamp Required**: Both staging entries and entries MUST have an effective_at (TIMESTAMP NOT NULL)
 - **Processing Mode Required**: All staging entries MUST specify processing_mode (Transaction or Confirmation)
@@ -301,11 +301,32 @@
 
 ## Testing Gotchas
 
+<!-- AI-UPDATED: 2026-11-10 - Sequential balance characterization for lane concurrency -->
+- **Balance baselines must include Matched components**: accounts expose ten debit/credit components, not eight. `expected_account_balances` on the existing recon fixture builder uses literal minor-unit totals after each step (unspecified components are zero), so archival/recreation cannot hide double application or leave residual balances. Do not derive expected totals using production balance-delta helpers.
+- **Entry fixture assertions use multiset semantics**: repeated identical expected entries must consume distinct actual rows; an `any()` check can silently accept an incorrect repeated-entry count.
+<!-- AI-UPDATED: 2026-11-12 - Aggregated, ordered account balance persistence (parallel recon Stage 2) -->
+- **Account balances are written once per commit, in ascending account ID order**: entry helpers never update the `account` table. `EntryNew::insert_deferred`, `batch_insert_chunked_deferred`, `Entry::discard_entry_by_id_deferred`, `update_expected_for_source_append_deferred` and `Store::discard_transaction_with_entries_and_expectations_deferred` only register deltas in an `AccountBalanceAccumulator` (`diesel_models::query::account_balance`). The owner of the database transaction calls `flush` once, after every entry write and before inserting the new transaction row. Flush issues one additive `UPDATE ... WHERE id = ?` per account, iterating a `BTreeMap`, so every commit acquires account row locks in the same order and concurrent commits sharing accounts (including cyclic rule graphs like `A → B, B → A`) cannot deadlock.
+- **Invariant: the flush must be the only `account` write inside an engine commit**: any helper that updates an account row earlier in the transaction takes its lock out of order and silently voids the deadlock guarantee. Grep for `update(account::table` before adding account writes; the only legitimate sites are `AccountBalanceAccumulator::flush` and the unrelated account metadata update API.
+- **Deferred vs wrapper helpers**: the non-suffixed names (`EntryNew::insert`, `batch_insert_chunked`, `Store::discard_transaction_with_entries_and_expectations`) open their own transaction, run the deferred variant with a fresh accumulator and flush. Manual reconciliation, exception management and void/post flows use these wrappers and stay atomic. Inside a strategy commit always use the `_deferred` variant with the commit's accumulator; mixing in a wrapper reintroduces an early, out-of-order account lock.
+- **Flush updates every touched account, even at net zero** (e.g. archive and re-create of an identical entry), so `last_modified_at` moves for every account the commit touched, matching the previous per-entry behaviour. Missing accounts fail the enclosing transaction (`DatabaseError::NotFound`); delta accumulation uses checked `i64` arithmetic and fails on overflow instead of wrapping.
+<!-- AI-UPDATED: 2026-12-06 - Reconciliation lane model (parallel recon Stage 3) -->
+- **Lanes are built from `recon_rule_account`, not from the strategy**: `recon_engine::lanes` groups `(account_id, role)` keys, where the role is source for Transaction inputs and target for Confirmation inputs, so that inputs able to reach the same rule share a lane. That index is what `rule_orchestration_v2` uses to find rules, so it is the relation that matters. It is assumed to be in sync with the strategy; a strategy update that changes accounts without re-syncing the rows makes both rule resolution and the lane plan follow the stale rows.
+- **Same account, other role, is a different lane key**: `A → B` and `B → C` (or `B → A`) are separate lanes even though both write account B's balance row. That is only safe because of the ordered balance flush above. Do not add account writes that bypass it.
+- **Lane plans include inactive rules and ignore triggers**: rule resolution does not filter on `is_active`, and trigger exclusivity is not provable, so both are deliberately not used to split lanes.
+<!-- AI-UPDATED: 2026-12-06 - Lane scheduler and processor runtime switches (parallel recon Stage 4) -->
+- **The background processor is controlled by one in-memory settings value**: `POST /recon_engine/processor/status` accepts optional `status`, `processing_mode` (`global` | `lanes`), `max_active_lanes` and four timings in milliseconds. Everything resets on restart to stopped, `global`, one lane and the default timings. `global` is the original oldest-first loop and is the fallback if lane processing misbehaves.
+- **Tests that set the processor to running go in `api::background_processor_test` and nowhere else**: `.config/nextest.toml` runs that module with nothing beside it, because a running processor consumes every pending entry in the shared test database. Each test there starts with `ProcessorTest::start_with_nothing_pending`, which drains earlier tests' leftovers in `global` mode first.
+- **Any code that creates or changes a recon rule must call `note_rule_change` on the processor settings**: `core::recon_rule` does it after create and update. That is how the lane scheduler learns that lanes may have a new shape; without it a change is only noticed at the next discovery interval. A lane is compared by its keys, so the signal carries no detail.
+- **A lane turn ends only between inputs**: it stops when lane processing is switched off, its budget is used up, or its lane is no longer among the latest discovery's lanes. Never abort a turn mid-input.
+- **Scheduling decisions are plain code**: `LaneQueue` has no async, no database and no trait, and is tested with ordinary calls. Keep decisions there and keep `lane_scheduler` a thin loop; do not introduce an abstraction just to fake the database in tests.
+- **Lane queries must stay seeks on `idx_staging_entry_pending_lane`**: discovery walks accounts with `account_id > :after ... LIMIT 1`, and a lane's next input is the earliest of one `LIMIT 1` lookup per key, compared in Rust. Do not replace these with `DISTINCT`, `GROUP BY` or an `IN (...) ORDER BY` over pending rows; those read the whole backlog.
+- **`max_active_lanes` is per process**: the lanes being worked are tracked in the scheduler's memory. Running the processor in more than one process would let two processes work the same lane.
+
 - **Status Transitions**: Test invalid status changes are rejected
 - **Concurrent Processing**: Test race conditions when processing same staging entry
 - **Balance Updates**: Verify correct debit/credit components updated based on entry type and status
 - **Balance Reversal Testing**: When testing entry archival:
-  - Verify `update_account_balance_to_archived` correctly reverses original balance impact
+  - Verify the archived entry's reversal was registered and flushed (balance components return to pre-entry totals)
   - Test that only status changes trigger balance reversal (no double-reversal)
   - Ensure Posted entries reverse both posted and pending balances
   - Ensure Pending/Expected/Mismatched entries only reverse pending balances

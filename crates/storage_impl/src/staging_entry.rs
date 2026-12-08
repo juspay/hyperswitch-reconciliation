@@ -1,4 +1,4 @@
-use common_enums::DieselStagingEntryStatus;
+use common_enums::{DieselStagingEntryStatus, StagingEntryProcessingMode};
 use common_types::{
     date_time::TimeRange,
     pagination::PaginationQuery,
@@ -8,8 +8,8 @@ use common_types::{
 };
 use diesel_models::{
     staging_entry::{
-        StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage, StagingEntryNew,
-        StagingEntryOverviewRow, StagingEntryUpdate,
+        AccountWithPendingStagingEntries, StagingEntry, StagingEntryAccountView,
+        StagingEntryAccountViewPage, StagingEntryNew, StagingEntryOverviewRow, StagingEntryUpdate,
     },
     StorageResult,
 };
@@ -66,6 +66,37 @@ impl Store {
         let conn = self.write_conn().await?;
         let staging_entry_update_internal = staging_entry_update.into();
         StagingEntry::update_by_id(&conn, id, staging_entry_update_internal).await
+    }
+
+    pub async fn list_accounts_with_pending_staging_entries(
+        &self,
+    ) -> StorageResult<Vec<AccountWithPendingStagingEntries>> {
+        let conn = self.read_conn().await?;
+        let mut accounts = Vec::new();
+        let mut last_account_id = String::new();
+
+        while let Some(account) =
+            StagingEntry::find_next_account_with_pending_entries(&conn, &last_account_id).await?
+        {
+            last_account_id = account.account_id.clone();
+            accounts.push(account);
+        }
+
+        Ok(accounts)
+    }
+
+    pub async fn find_oldest_pending_staging_entry(
+        &self,
+        account_id: &str,
+        processing_mode: StagingEntryProcessingMode,
+    ) -> StorageResult<Option<StagingEntry>> {
+        let conn = self.read_conn().await?;
+        StagingEntry::find_oldest_pending_by_account_and_processing_mode(
+            &conn,
+            account_id,
+            processing_mode,
+        )
+        .await
     }
 
     pub async fn list_all_staging_entries(

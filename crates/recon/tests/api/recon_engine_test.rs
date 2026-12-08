@@ -1,27 +1,32 @@
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+
+use masking::ExposeInterface;
 
 use api_models::{
     entry::GetEntryResponse,
     recon_engine::ReconTriggerResponse,
     search_expectation::SearchExpectationResponse,
     search_group::SearchGroupResponse,
-    staging_entry::{GetStagingEntryResponse, StagingEntryCreateRequestV2},
+    staging_entry::{ApiStagingEntryStatus, GetStagingEntryResponse, StagingEntryCreateRequestV2},
+    GetAccountResponse,
 };
 use common_enums::{EntryStatus, SearchGroupStatus, StagingEntryProcessingMode};
-use masking::ExposeInterface;
+use common_types::amount::AmountType;
 use rstest::rstest;
 
 use crate::{
     api::{
         recon_engine_test::types::{
-            ReconRuleCustomConfig, ReconRuleEngine, ReconRuleEngineExt, ReconTestEntry,
+            ExpectedAccountBalances, ReconRuleCustomConfig, ReconRuleEngine, ReconRuleEngineExt,
+            ReconTestEntry, ReconTestOutcome,
         },
         recon_rule_test::create_test_recon_rule,
         transformation_test::create_transformation_config,
     },
-    common::TestApp,
+    common::{TestApp, TestClient},
 };
 
+pub mod balance_baseline;
 pub mod one_to_many_test;
 pub mod one_to_one_test;
 pub mod types;
@@ -136,6 +141,8 @@ pub async fn run_recon_engine_test(
         transformations_map.insert(account.account_id.clone(), transformation_config);
     }
 
+    let mut processed_transaction_ids = BTreeSet::new();
+
     // Create Staging Entries
     for entry in test_entries.iter() {
         let account_id = match entry.staging_entry_data.processing_mode {
@@ -178,6 +185,17 @@ pub async fn run_recon_engine_test(
         let created_staging_entry: GetStagingEntryResponse =
             client.expect_success(create_response).await;
 
+        // A rejected step must preserve the exact active search rows, not merely
+        // the account totals. The preceding success fixture asserts their count/key.
+        let expectations_before_failure =
+            if matches!(&entry.expected_result, ReconTestOutcome::Failure { .. }) {
+                Some(
+                    snapshot_search_expectations(&client, &token, &processed_transaction_ids).await,
+                )
+            } else {
+                None
+            };
+
         let process_response = client
             .post(&format!(
                 "/recon_engine/{id}/process",
@@ -190,12 +208,70 @@ pub async fn run_recon_engine_test(
         let processed_staging_entry: ReconTriggerResponse =
             client.expect_success(process_response).await;
 
-        let transaction = match processed_staging_entry {
-            ReconTriggerResponse::Success(transaction) => *transaction,
-            ReconTriggerResponse::Failure(error) => {
-                panic!("Failed to process staging entry: {}", error);
+        let (transaction, expected_result) = match (processed_staging_entry, &entry.expected_result)
+        {
+            (ReconTriggerResponse::Success(transaction), ReconTestOutcome::Success(expected)) => {
+                (*transaction, expected)
+            }
+            (
+                ReconTriggerResponse::Failure(message),
+                ReconTestOutcome::Failure {
+                    reason,
+                    account_balances,
+                },
+            ) => {
+                let response = client
+                    .get("/staging_entries")
+                    .with_auth(&token)
+                    .send()
+                    .await;
+                assert_eq!(response.status(), 200, "Engine failure: {message}");
+                let versions: Vec<GetStagingEntryResponse> = client.expect_success(response).await;
+                let current = versions
+                    .into_iter()
+                    .filter(|version| {
+                        version.staging_entry_id == created_staging_entry.staging_entry_id
+                    })
+                    .max_by_key(|version| version.version)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "Failed staging entry must remain visible; engine failure: {message}"
+                        )
+                    });
+                assert_eq!(
+                    current.status,
+                    ApiStagingEntryStatus::NeedsManualReview(Some(*reason)),
+                    "Unexpected failure reason; engine failure: {message}"
+                );
+                assert_eq!(
+                    current.version,
+                    created_staging_entry.version + 1,
+                    "Engine failure: {message}"
+                );
+                let expectations_after_failure =
+                    snapshot_search_expectations(&client, &token, &processed_transaction_ids).await;
+                assert_eq!(
+                    expectations_after_failure,
+                    expectations_before_failure
+                        .expect("Expected failure must have a pre-processing snapshot"),
+                    "Failed step changed active search expectations; engine failure: {message}"
+                );
+                assert_account_balances(
+                    &client,
+                    &token,
+                    &account_name_to_id,
+                    account_balances,
+                    &created_staging_entry,
+                )
+                .await;
+                continue;
+            }
+            (actual, expected) => {
+                panic!("Unexpected processing outcome: {actual:?}; expected {expected:?}")
             }
         };
+
+        processed_transaction_ids.insert(transaction.id.clone());
 
         let entries_response = client
             .get(&format!(
@@ -227,8 +303,6 @@ pub async fn run_recon_engine_test(
             .max_by_key(|entry| entry.version)
             .unwrap();
 
-        let expected_result = &entry.expected_result;
-
         // Assertions
         assert_eq!(
             current_staging_entry.status,
@@ -252,21 +326,34 @@ pub async fn run_recon_engine_test(
             latest_entries.len(),
             expected_result.expected_entries_data.len()
         );
-        expected_result
-            .expected_entries_data
-            .iter()
-            .for_each(|expected_entry| {
-                if !latest_entries.iter().any(|entry| {
-                    entry.status == expected_entry.status
-                        && entry.amount.value == expected_entry.amount
-                        && entry.entry_type == expected_entry.entry_type
-                }) {
-                    panic!(
-                        "Entry Not Found.\n Expected: {:#?}\n Latest_Entries: {:#?}",
-                        expected_entry, latest_entries
-                    );
-                }
+        // Consume each match once: identical expected entries must correspond to
+        // distinct actual entries, rather than repeatedly matching the same row.
+        let mut unmatched_entries: Vec<_> = latest_entries.iter().collect();
+        for expected_entry in &expected_result.expected_entries_data {
+            let position = unmatched_entries.iter().position(|entry| {
+                entry.status == expected_entry.status
+                    && entry.amount.value == expected_entry.amount
+                    && entry.entry_type == expected_entry.entry_type
             });
+            let position = position.unwrap_or_else(|| {
+                panic!(
+                    "Entry missing or wrong multiplicity. Expected: {expected_entry:#?}\nActual: {latest_entries:#?}"
+                )
+            });
+            unmatched_entries.swap_remove(position);
+        }
+        assert!(unmatched_entries.is_empty());
+
+        if let Some(expected_balances) = &expected_result.expected_account_balances {
+            assert_account_balances(
+                &client,
+                &token,
+                &account_name_to_id,
+                expected_balances,
+                &created_staging_entry,
+            )
+            .await;
+        }
 
         if let Some(expected_search_group_status) = expected_result.expected_search_group_status {
             let search_group_response = client
@@ -365,6 +452,105 @@ pub async fn run_recon_engine_test(
                 actual, expected,
                 "Search expectations mismatch for transaction {}",
                 transaction.id
+            );
+        }
+    }
+}
+
+// Key by physical row ID so deletion/recreation, duplication, and field changes
+// are detected independently of response ordering.
+async fn snapshot_search_expectations(
+    client: &TestClient,
+    token: &str,
+    primary_transaction_ids: &BTreeSet<String>,
+) -> BTreeMap<String, serde_json::Value> {
+    let mut snapshot = BTreeMap::new();
+    for primary_transaction_id in primary_transaction_ids {
+        let response = client
+            .get(&format!(
+                "/search_expectations/primary_transaction/{primary_transaction_id}"
+            ))
+            .with_auth(token)
+            .send()
+            .await;
+        assert_eq!(response.status(), 200);
+        let expectations: Vec<SearchExpectationResponse> = client.expect_success(response).await;
+        for expectation in expectations {
+            snapshot.insert(
+                expectation.id.clone(),
+                serde_json::to_value(&expectation).expect("Search expectation must serialize"),
+            );
+        }
+    }
+    snapshot
+}
+
+async fn assert_account_balances(
+    client: &TestClient,
+    token: &str,
+    account_name_to_id: &HashMap<String, String>,
+    expected_balances: &[ExpectedAccountBalances],
+    staging_entry: &GetStagingEntryResponse,
+) {
+    for (position, expected) in expected_balances.iter().enumerate() {
+        let account_id = account_name_to_id
+            .get(&expected.account_name)
+            .unwrap_or_else(|| {
+                panic!("Expected balance #{position} names an account the fixture did not create")
+            });
+        let response = client
+            .get(&format!("/accounts/{account_id}"))
+            .with_auth(token)
+            .send()
+            .await;
+        assert_eq!(response.status(), 200);
+        let account: GetAccountResponse = client.expect_success(response).await;
+        let components = [
+            ("pending_debits", account.pending_debits, expected.pending.0),
+            (
+                "pending_credits",
+                account.pending_credits,
+                expected.pending.1,
+            ),
+            (
+                "expected_debits",
+                account.expected_debits,
+                expected.expected.0,
+            ),
+            (
+                "expected_credits",
+                account.expected_credits,
+                expected.expected.1,
+            ),
+            ("matched_debits", account.matched_debits, expected.matched.0),
+            (
+                "matched_credits",
+                account.matched_credits,
+                expected.matched.1,
+            ),
+            (
+                "mismatched_debits",
+                account.mismatched_debits,
+                expected.mismatched.0,
+            ),
+            (
+                "mismatched_credits",
+                account.mismatched_credits,
+                expected.mismatched.1,
+            ),
+            ("posted_debits", account.posted_debits, expected.posted.0),
+            ("posted_credits", account.posted_credits, expected.posted.1),
+        ];
+        for (component, actual, expected_value) in components {
+            assert_eq!(actual.currency, staging_entry.amount.currency);
+            let actual_value = AmountType::from_major_unit(actual.value, actual.currency)
+                .expect("Account component must be a valid monetary amount")
+                .value()
+                .get_amount_as_i64();
+            assert_eq!(
+                actual_value, expected_value,
+                "Expected balance #{position}, component {component}, after staging entry {}",
+                staging_entry.id
             );
         }
     }

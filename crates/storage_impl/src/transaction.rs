@@ -11,6 +11,7 @@ use diesel_models::{
     connection::WriteConnection,
     entry::{Entry, EntryNew, EntryUpdate},
     errors::DatabaseError,
+    query::account_balance::AccountBalanceAccumulator,
     search_duplicate::{SearchDuplicate, SearchDuplicateUpdate},
     search_entry_key::SearchEntryKeyNew,
     search_expectation::{SearchExpectation, SearchExpectationNew, SearchExpectationUpdate},
@@ -115,9 +116,26 @@ pub trait TransactionWriteInterface {
         search_entry_keys: Vec<SearchEntryKeyNew>,
     ) -> StorageResult<(Transaction, Vec<Entry>, Vec<SearchExpectation>)>;
 
-    /// Archives a transaction and everything linked to it in its own database transaction.
-    /// Inside a caller's transaction this becomes a savepoint, so the archive commits or rolls
-    /// back with the caller's other writes.
+    /// Archives a transaction version with its entries, search duplicates, group and
+    /// expectations, registering entry balance reversals in `balances`. Writes nothing
+    /// to the account table: the caller owns the transaction and must flush `balances`
+    /// before commit.
+    async fn discard_transaction_with_entries_and_expectations_deferred(
+        &self,
+        conn: &impl WriteConnection,
+        transaction: Transaction,
+        balances: &mut AccountBalanceAccumulator,
+    ) -> StorageResult<(
+        Transaction,
+        Vec<Entry>,
+        Vec<SearchExpectation>,
+        Option<SearchGroup>,
+    )>;
+
+    /// Same as the deferred variant, but atomic on its own: archives the transaction and
+    /// everything linked to it in its own database transaction and applies the balance
+    /// reversals before returning. Inside a caller's transaction this becomes a savepoint,
+    /// so the archive commits or rolls back with the caller's other writes.
     async fn discard_transaction_with_entries_and_expectations(
         &self,
         conn: &impl WriteConnection,
@@ -330,6 +348,127 @@ impl TransactionWriteInterface for Store {
         .attach("Failed to create transaction with entries and expectations atomically")
     }
 
+    async fn discard_transaction_with_entries_and_expectations_deferred(
+        &self,
+        conn: &impl WriteConnection,
+        transaction: Transaction,
+        balances: &mut AccountBalanceAccumulator,
+    ) -> StorageResult<(
+        Transaction,
+        Vec<Entry>,
+        Vec<SearchExpectation>,
+        Option<SearchGroup>,
+    )> {
+        // First, archive the existing transaction
+        let archive_update = TransactionUpdate::DiscardUpdate {
+            original_data: transaction.data.clone(),
+        };
+        Transaction::update_by_id(conn, &transaction.id, archive_update.into())
+            .await
+            .attach("Failed to archive old transaction")?;
+
+        // Get entries for the existing transaction version
+        let old_entries = Entry::list_by_transaction_id_and_version(
+            conn,
+            &transaction.transaction_id,
+            Some(transaction.version),
+        )
+        .await
+        .attach("Failed to fetch entries for transaction")?;
+
+        // Archive the entries one by one. Their balance reversals are only registered
+        // here; the single ordered account update happens when `balances` is flushed.
+        for entry in &old_entries {
+            Entry::discard_entry_by_id_deferred(
+                conn,
+                &entry.id,
+                EntryUpdate::DiscardUpdate {
+                    original_data: entry.data.clone(),
+                }
+                .into(),
+                balances,
+            )
+            .await
+            .attach_with(|| {
+                format!(
+                    "Failed to archive entry {} for transaction {}",
+                    entry.id, transaction.transaction_id
+                )
+            })?;
+        }
+
+        // Archive search duplicates of the old entries
+        future::try_join_all(old_entries.iter().filter_map(|entry| {
+            entry
+                .primary_staging_entry_id
+                .as_ref()
+                .map(|staging_entry_id| {
+                    SearchDuplicate::update_by_primary_staging_entry_id(
+                        conn,
+                        staging_entry_id,
+                        SearchDuplicateUpdate::StatusUpdate {
+                            status: SearchDuplicateStatus::Archived,
+                        }
+                        .into(),
+                    )
+                })
+        }))
+        .await
+        .attach("Failed to archive search duplicates for transaction")?;
+
+        let search_group = SearchGroup::find_by_primary_transaction_id_and_profile_id(
+            conn,
+            &transaction.id,
+            &transaction.profile_id,
+        )
+        .await
+        .attach_with(|| {
+            format!(
+                "Failed to fetch search group for transaction {}",
+                transaction.id
+            )
+        })?;
+
+        if let Some(ref search_group) = search_group {
+            SearchGroup::discard_by_id(
+                conn,
+                &search_group.id,
+                SearchGroupUpdate::DiscardUpdate.into(),
+            )
+            .await
+            .attach_with(|| {
+                format!(
+                    "Failed to archive search group {} for transaction {}",
+                    search_group.id, transaction.id
+                )
+            })?;
+        }
+
+        // Archive search expectations for all entries
+        let mut search_expectations = Vec::new();
+
+        if !old_entries.is_empty() {
+            search_expectations =
+                SearchExpectation::batch_update_status_by_primary_transaction_ids(
+                    conn,
+                    vec![transaction.id.clone()],
+                    SearchExpectationUpdate::StatusUpdate {
+                        status: ExpectationStatus::Archived,
+                    }
+                    .into(),
+                )
+                .await
+                .attach_with(|| {
+                    format!(
+                        "Failed to archive search expectations for transaction {}",
+                        transaction.transaction_id
+                    )
+                })?;
+        }
+
+        Ok((transaction, old_entries, search_expectations, search_group))
+    }
+
     async fn discard_transaction_with_entries_and_expectations(
         &self,
         conn: &impl WriteConnection,
@@ -341,139 +480,30 @@ impl TransactionWriteInterface for Store {
         Option<SearchGroup>,
     )> {
         // A savepoint if `conn` is already in a transaction, otherwise a new transaction.
-        conn.transaction(|connection_pool| async move {
-            // First, archive the existing transaction
-            let archive_update = TransactionUpdate::DiscardUpdate {
-                original_data: transaction.data.clone(),
-            };
-            Transaction::update_by_id(&connection_pool, &transaction.id, archive_update.into())
+        conn.transaction(|conn| async move {
+            let mut balances = AccountBalanceAccumulator::new();
+
+            let result = self
+                .discard_transaction_with_entries_and_expectations_deferred(
+                    &conn,
+                    transaction,
+                    &mut balances,
+                )
                 .await
                 .map_err(|e| {
-                    logging::error!("Failed to archive old transaction: {:?}", e);
+                    logging::error!("Failed to discard transaction: {:?}", e);
                     *e.current_context()
                 })?;
 
-            // Get entries for the existing transaction version
-            let old_entries = Entry::list_by_transaction_id_and_version(
-                &connection_pool,
-                &transaction.transaction_id,
-                Some(transaction.version),
-            )
-            .await
-            .map_err(|e| {
-                logging::error!("Failed to fetch entries for transaction: {:?}", e);
-                *e.current_context()
-            })?;
-
-            future::try_join_all(old_entries.iter().map(|entry| {
-                let conn = &connection_pool;
-                let transaction_id = transaction.transaction_id.clone();
-                async move {
-                    Entry::discard_entry_by_id(
-                        conn,
-                        &entry.id.clone(),
-                        EntryUpdate::DiscardUpdate {
-                            original_data: entry.data.clone(),
-                        }
-                        .into(),
-                    )
-                    .await
-                    .map_err(|e| {
-                        logging::error!(
-                            "Failed to archive entry {} for transaction {}: {:?}",
-                            entry.id.clone(),
-                            transaction_id,
-                            e
-                        );
-                        *e.current_context()
-                    })?;
-                    Ok::<_, DatabaseError>(())
-                }
-            }))
-            .await?;
-
-            // Archive search duplicates of the old entries
-            future::try_join_all(old_entries.iter().filter_map(|entry| {
-                entry
-                    .primary_staging_entry_id
-                    .as_ref()
-                    .map(|staging_entry_id| {
-                        SearchDuplicate::update_by_primary_staging_entry_id(
-                            &connection_pool,
-                            staging_entry_id,
-                            SearchDuplicateUpdate::StatusUpdate {
-                                status: SearchDuplicateStatus::Archived,
-                            }
-                            .into(),
-                        )
-                    })
-            }))
-            .await
-            .map_err(|e| {
-                logging::error!("Failed to archive search duplicates for transaction: {e:?}");
-                *e.current_context()
-            })?;
-
-            let search_group = SearchGroup::find_by_primary_transaction_id_and_profile_id(
-                &connection_pool,
-                &transaction.id,
-                &transaction.profile_id,
-            )
-            .await
-            .map_err(|e| {
+            balances.flush(&conn).await.map_err(|e| {
                 logging::error!(
-                    "Failed to fetch search group for transaction {}: {:?}",
-                    transaction.id,
+                    "Failed to apply account balance reversals for discarded transaction: {:?}",
                     e
                 );
                 *e.current_context()
             })?;
 
-            if let Some(ref search_group) = search_group {
-                SearchGroup::discard_by_id(
-                    &connection_pool,
-                    &search_group.id,
-                    SearchGroupUpdate::DiscardUpdate.into(),
-                )
-                .await
-                .map_err(|e| {
-                    logging::error!(
-                        "Failed to archive search group {} for transaction {}: {:?}",
-                        search_group.id,
-                        transaction.id,
-                        e
-                    );
-                    *e.current_context()
-                })?;
-            }
-
-            // Archive search expectations for all entries
-            let all_entry_ids: Vec<String> =
-                old_entries.iter().map(|entry| entry.id.clone()).collect();
-
-            let mut search_expectations = Vec::new();
-
-            if !all_entry_ids.is_empty() {
-                search_expectations =
-                    SearchExpectation::batch_update_status_by_primary_transaction_ids(
-                        &connection_pool,
-                        vec![transaction.id.clone()],
-                        SearchExpectationUpdate::StatusUpdate {
-                            status: ExpectationStatus::Archived,
-                        }
-                        .into(),
-                    )
-                    .await
-                    .map_err(|e| {
-                        logging::error!(
-                            "Failed to archive search expectations for transaction {}: {:?}",
-                            transaction.transaction_id,
-                            e
-                        );
-                        *e.current_context()
-                    })?;
-            }
-            Ok::<_, DatabaseError>((transaction, old_entries, search_expectations, search_group))
+            Ok::<_, DatabaseError>(result)
         })
         .await
         .change_context(DatabaseError::Others)
