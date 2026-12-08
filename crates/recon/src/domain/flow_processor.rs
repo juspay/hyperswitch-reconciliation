@@ -59,7 +59,7 @@ pub async fn process_entry_link_core(
     let flow_context = process_flow_or_fail!(
         async {
             entry_link
-                .create_context(
+                .create_flow_context(
                     state,
                     flow_configs,
                     &confirmation_entry.logical_transaction_id,
@@ -71,7 +71,7 @@ pub async fn process_entry_link_core(
     );
 
     process_flow_or_fail!(
-        async { entry_link.process_context(state, flow_context).await },
+        async { entry_link.process_flow_context(state, flow_context).await },
         state,
         &entry_link
     );
@@ -120,15 +120,15 @@ pub struct ExtendedTransactionFlow {
     pub payload: FlowPayload,
 }
 
-pub trait FlowProcessor {
-    async fn create_context(
+pub trait EntryLinkProcessor {
+    async fn create_flow_context(
         &self,
         state: &AppState,
         flow_configs: Vec<FlowConfig>,
         upstream_transaction_id: &str,
     ) -> FlowProcessingResult<EntryLinkFlowContext>;
 
-    async fn process_context(
+    async fn process_flow_context(
         &self,
         state: &AppState,
         context: EntryLinkFlowContext,
