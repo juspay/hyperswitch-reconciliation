@@ -261,9 +261,7 @@ pub struct Config<S: SecretState> {
     pub reporting_service: ReportConfig,
     pub application_encryption: SecretStateContainer<ApplicationEncryptionConfig, S>,
     pub user_client: SecretStateContainer<UserConfig, S>,
-    /// Optional until a feature depends on it: an environment without a `[redis]` section still
-    /// boots, and `AppState::redis` is `None` there.
-    pub redis: Option<SecretStateContainer<RedisConfig, S>>,
+    pub redis: SecretStateContainer<RedisConfig, S>,
 }
 
 impl Config<SecuredSecret> {

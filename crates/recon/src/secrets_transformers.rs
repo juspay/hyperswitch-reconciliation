@@ -112,15 +112,10 @@ pub async fn fetch_raw_secrets(
             .change_context(SecretsManagementError::FetchSecretFailed)
             .attach("Failed to decrypt scheduler configuration")?;
 
-    let redis = match conf.redis {
-        Some(redis) => Some(
-            RedisConfig::convert_to_raw_secret(redis, secret_management_client)
-                .await
-                .change_context(SecretsManagementError::FetchSecretFailed)
-                .attach("Failed to decrypt Redis configuration")?,
-        ),
-        None => None,
-    };
+    let redis = RedisConfig::convert_to_raw_secret(conf.redis, secret_management_client)
+        .await
+        .change_context(SecretsManagementError::FetchSecretFailed)
+        .attach("Failed to decrypt Redis configuration")?;
 
     Ok(Config {
         database,

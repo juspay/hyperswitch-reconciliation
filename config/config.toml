@@ -73,9 +73,11 @@ master_key = "IL8Pv59knVPvLme7p2Kxkkb3qv+drXhD3rzgkQ/qVoo="  # Base64 encoded 32
 [user_client]
 client_mode = "mock_user_client"
 
-# Optional. Uncomment to connect to a local Redis (`docker compose up redis`); without this
-# section the server starts with no Redis connection.
-# [redis]
+[redis]
+redis_backend = "noop" # Options: noop, aws_elasticache, oci_cache, self_hosted
+
+# For a local Redis (`docker compose up redis`), set redis_backend = "self_hosted" and uncomment:
+# [redis.self_hosted]
 # host = "localhost"
 # port = 6379
 # username = "default" # Optional ACL username; requires `password`

@@ -5,7 +5,7 @@
 //! - File storage (AWS S3, Local File System)
 //! - FaaS invocation (AWS Lambda, Noop)
 //! - Scheduling (Invokr, Noop)
-//! - Redis (Valkey) connection
+//! - Redis (Amazon ElastiCache, OCI Cache, self-hosted, Noop)
 //! - Application encryption (Local, Keymanager Service)
 //! - HyperSwitch client
 //! - Future: Other external service integrations
@@ -27,7 +27,7 @@ pub use file_storage::{
     FileStorageConfig, FileStorageError, FileStorageHandler, FileStorageInterface,
 };
 pub use hyperswitch::HyperswitchConfig;
-pub use redis::{RedisConfig, RedisConnection, RedisError};
+pub use redis::{RedisConfig, RedisConnection, RedisError, RedisHandler, RedisInterface};
 pub use scheduler::{
     JobRequest, JobTrigger, SchedulerConfig, SchedulerError, SchedulerHandler, SchedulerInterface,
 };

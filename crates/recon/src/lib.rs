@@ -6,7 +6,8 @@ use actix_web::{
 };
 use common_enums::{LinkingProcessorStatus, ReconProcessorStatus};
 use external_services::{
-    faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
+    faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
+    scheduler::SchedulerHandler,
 };
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
@@ -150,17 +151,10 @@ pub async fn initialize_server(
     // Create HyperSwitch client
     let user_client = config.user_client.get_inner().get_user_client();
 
-    // Connect to Redis when configured
-    let redis = match &config.redis {
-        Some(redis_config) => Some(
-            redis_config
-                .get_inner()
-                .connect()
-                .await
-                .map_err(|e| format!("Failed to connect to Redis: {e:?}"))?,
-        ),
-        None => None,
-    };
+    // Create Redis handler
+    let redis = RedisHandler::from_config(config.redis.get_inner())
+        .await
+        .map_err(|e| format!("Failed to create Redis client: {e:?}"))?;
 
     // Create app state
     let state = AppState {
