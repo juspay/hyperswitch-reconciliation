@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use utoipa::ToSchema;
@@ -9,7 +7,13 @@ pub struct FlowConfigCreateRequest {
     pub name: String,
     pub description: String,
     pub anchor_rule_id: String,
-    pub adjacency: HashMap<String, Vec<String>>,
+    pub adjacency: Vec<RuleAdjacency>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct RuleAdjacency {
+    pub rule_id: String,
+    pub link_config_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, ToSchema)]
@@ -26,7 +30,7 @@ pub struct GetFlowConfigResponse {
     pub description: String,
     pub profile_id: String,
     pub anchor_rule_id: String,
-    pub adjacency: HashMap<String, Vec<String>>,
+    pub adjacency: Vec<RuleAdjacency>,
     pub is_active: bool,
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub created_at: PrimitiveDateTime,

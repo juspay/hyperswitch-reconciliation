@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use common_enums::DieselEntryLinkFlowStatus;
 use diesel::{deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb};
 use serde::{Deserialize, Serialize};
@@ -20,7 +18,13 @@ pub enum FlowConfigData {
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
 pub struct FlowConfigDataV1 {
-    pub adjacency: HashMap<String, Vec<String>>,
+    pub adjacency: Vec<RuleAdjacency>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
+pub struct RuleAdjacency {
+    pub rule_id: String,
+    pub link_config_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, IntoParams, ToSchema)]
