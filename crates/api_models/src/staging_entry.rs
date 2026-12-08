@@ -110,6 +110,7 @@ pub enum StagingEntryData {
 pub enum PendingData {
     New,
     Edited { reason: String },
+    Retried { reason: Option<String> },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -200,6 +201,9 @@ pub struct ApiListStagingEntriesFilters {
 
     #[param(example = "trans_his_123")]
     pub transformation_history_id: Option<String>,
+
+    #[param(example = "ing_hist_123")]
+    pub ingestion_history_id: Option<String>,
 
     #[serde(default, deserialize_with = "parse_comma_separated")]
     #[param(value_type = Vec<Currency>)]

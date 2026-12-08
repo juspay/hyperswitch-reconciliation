@@ -145,4 +145,11 @@ impl DomainStagingEntryStatus {
             Self::Processed | Self::Void | Self::Archived => false,
         }
     }
+
+    pub fn is_retryable(self) -> bool {
+        match self {
+            Self::NeedsManualReview(_) => true,
+            Self::Pending | Self::Processed | Self::Void | Self::Archived => false,
+        }
+    }
 }

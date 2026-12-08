@@ -254,6 +254,9 @@ pub async fn create_test_staging_entry(
                                     .unwrap()
                             }
                         },
+                        PendingDataV1::Retried(_) => {
+                            panic!("Retried staging entries are only created by the retry API")
+                        }
                     },
                 }
             }

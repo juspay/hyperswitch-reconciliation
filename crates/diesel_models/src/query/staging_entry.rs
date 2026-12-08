@@ -25,7 +25,7 @@ use crate::{
     schema::{
         account,
         staging_entry::{self, dsl},
-        transformation_config,
+        transformation_config, transformation_history,
     },
     staging_entry::{
         StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage, StagingEntryNew,
@@ -125,6 +125,18 @@ impl StagingEntry {
 
         if let Some(transformation_history_id) = filters.transformation_history_id {
             query = query.filter(dsl::transformation_history_id.eq(transformation_history_id));
+        }
+
+        if let Some(ingestion_history_id) = filters.ingestion_history_id {
+            query = query.filter(
+                dsl::transformation_history_id.eq_any(
+                    transformation_history::table
+                        .filter(
+                            transformation_history::ingestion_history_id.eq(ingestion_history_id),
+                        )
+                        .select(transformation_history::id.nullable()),
+                ),
+            );
         }
 
         if let Some(time_range) = filters.time_range {

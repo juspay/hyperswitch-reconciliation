@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::{
     api::{
         account_test::create_test_account,
+        exception_management_test::setup_test_environment,
         ingestion_test::create_ingestion_config,
         staging_entry_test::create_test_staging_entry,
         transaction_test::{create_test_recon_rule, create_test_transaction, DataMismatchType},
@@ -17,7 +18,11 @@ use api_models::{
         TransactionBulkOperationRequest, TransactionBulkSelection,
     },
     recon_rule::aging_config::AgingConfigApiRequest,
-    staging_entry::ApiListStagingEntriesFilters,
+    staging_entry::{
+        ApiStagingEntryListFiltersV2, ApiStagingEntryStatus, GetStagingEntryResponse,
+        NeedsManualReviewData, PendingData as ApiPendingData, StagingEntryCreateRequest,
+        StagingEntryData as ApiStagingEntryData,
+    },
     transaction::{
         ApiTransactionStatus, DirectTransactionEntry, ForceReconcileRequest,
         GetTransactionResponse, TransactionEntry, TransactionRequest,
@@ -561,15 +566,10 @@ async fn staging_entry_bulk_void_filters_by_status() {
             reason: Some("Void filtered entries".to_string()),
         },
         selection: StagingEntryBulkSelection::Filters {
-            filters: ApiListStagingEntriesFilters {
-                status: None,
-                entry_type: None,
-                account_id: Some(account_id),
-                transformation_history_id: None,
-                currency: None,
-                time_range: None,
-                staging_entry_id: None,
-            },
+            filters: Box::new(ApiStagingEntryListFiltersV2 {
+                account_ids: Some(vec![account_id]),
+                ..Default::default()
+            }),
         },
     };
 
@@ -597,6 +597,157 @@ async fn staging_entry_bulk_void_filters_by_status() {
 // ============================================================================
 // TRANSACTION BULK OPERATIONS - IDS SELECTION
 // ============================================================================
+
+#[actix_web::test]
+async fn staging_entry_bulk_retry_manual_review_entries() {
+    let (
+        _app,
+        client,
+        token,
+        merchant_id,
+        profile_id,
+        _source_account_id,
+        target_account_id,
+        _rule_id,
+    ) = setup_test_environment().await;
+
+    let transformation = create_transformation_config(
+        &profile_id,
+        &target_account_id,
+        None,
+        &merchant_id,
+        &token,
+        &client,
+        "metadata.reference_id".parse().unwrap(),
+        StagingEntryProcessingMode::Transaction,
+        vec![],
+    )
+    .await;
+
+    let mut created_entries = Vec::new();
+    for transformation_history_id in ["trans_his_retry", "trans_his_other"] {
+        let create_response = client
+            .post("/staging_entries")
+            .with_auth(&token)
+            .json(&StagingEntryCreateRequest {
+                account_id: target_account_id.clone(),
+                entry_type: BalanceDirection::Debit,
+                processing_mode: StagingEntryProcessingMode::Confirmation,
+                amount: FloatMajorUnit::new(60.0),
+                currency: Currency::USD,
+                effective_at: common_utils::date_time::now(),
+                metadata: Secret::new(json!({"reference_id": transformation_history_id})),
+                transformation_id: transformation.transformation_id.clone(),
+                transformation_history_id: Some(transformation_history_id.to_string()),
+                order_id: transformation_history_id.to_string(),
+            })
+            .send()
+            .await;
+        assert_eq!(create_response.status(), 201);
+        let created: GetStagingEntryResponse = create_response.json().await.unwrap();
+
+        let process_response = client
+            .post(&format!("/recon_engine/{}/process", created.id))
+            .with_admin_key()
+            .send()
+            .await;
+        assert_eq!(process_response.status(), 200);
+
+        created_entries.push(created);
+    }
+
+    let retry_response = client
+        .post("/staging_entries/bulk_operations")
+        .with_auth(&token)
+        .json(&StagingEntryBulkOperationRequest {
+            action: StagingEntryBulkAction::RetryManualReview {
+                reason: Some("Transaction file uploaded".to_string()),
+            },
+            selection: StagingEntryBulkSelection::Filters {
+                filters: Box::new(ApiStagingEntryListFiltersV2 {
+                    status: Some(vec![ApiStagingEntryStatus::NeedsManualReview(Some(
+                        common_types::staging_entry::status::StagingEntryManualReviewData::NoExpectationEntryFound,
+                    ))]),
+                    transformation_history_ids: Some(vec!["trans_his_retry".to_string()]),
+                    ..Default::default()
+                }),
+            },
+        })
+        .send()
+        .await;
+    assert_eq!(retry_response.status(), 200);
+
+    let mut all_entries: Vec<GetStagingEntryResponse> = Vec::new();
+    for _ in 0..50 {
+        let list_response = client
+            .get("/staging_entries")
+            .with_auth(&token)
+            .send()
+            .await;
+        assert_eq!(list_response.status(), 200);
+        all_entries = list_response.json().await.unwrap();
+
+        if all_entries.iter().any(|entry| {
+            entry.staging_entry_id == created_entries[0].staging_entry_id
+                && entry.version == created_entries[0].version + 2
+        }) {
+            break;
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    let latest_version = |staging_entry_id: &str| {
+        all_entries
+            .iter()
+            .filter(|entry| entry.staging_entry_id == staging_entry_id)
+            .max_by_key(|entry| entry.version)
+            .unwrap()
+    };
+
+    let retried = latest_version(&created_entries[0].staging_entry_id);
+    assert_eq!(retried.version, created_entries[0].version + 2);
+    assert!(matches!(
+        &retried.data,
+        ApiStagingEntryData::Pending(ApiPendingData::Retried { reason: Some(reason) })
+            if reason == "Transaction file uploaded"
+    ));
+
+    let untouched = latest_version(&created_entries[1].staging_entry_id);
+    assert_eq!(untouched.version, created_entries[1].version + 1);
+    assert!(matches!(
+        untouched.data,
+        ApiStagingEntryData::NeedsManualReview(NeedsManualReviewData::NoExpectationEntryFound)
+    ));
+    let retry_by_ids_response = client
+        .post("/staging_entries/bulk_operations")
+        .with_auth(&token)
+        .json(&StagingEntryBulkOperationRequest {
+            action: StagingEntryBulkAction::RetryManualReview { reason: None },
+            selection: StagingEntryBulkSelection::Ids {
+                ids: vec![untouched.id.clone(), retried.id.clone()],
+            },
+        })
+        .send()
+        .await;
+    assert_eq!(retry_by_ids_response.status(), 200);
+    let results: Vec<BulkOperationResultItem> = retry_by_ids_response.json().await.unwrap();
+
+    let result_for = |id: &str| {
+        results
+            .iter()
+            .find(|result| result.primary_id == id)
+            .unwrap()
+    };
+    assert!(matches!(
+        result_for(&untouched.id).status,
+        BulkResultStatus::Success { .. }
+    ));
+    assert!(matches!(
+        result_for(&retried.id).status,
+        BulkResultStatus::Skipped { .. }
+    ));
+}
 
 #[actix_web::test]
 async fn transaction_bulk_void_ids_success() {

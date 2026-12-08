@@ -8,6 +8,7 @@ use common_enums::{LinkingProcessorStatus, ReconProcessorStatus};
 use recon_interfaces::secrets_interface::secret_state::RawSecret;
 
 use crate::config::{Config, IngestionServiceConfig};
+use crate::domain::staging_entry::StagingEntryRetryJobs;
 use crate::openapi::create_openapi;
 use crate::routes::{api_key, search_entry_key, search_expectation, search_group};
 use common_utils::api_key::ApiKeyHashKey;
@@ -42,6 +43,7 @@ pub struct AppState {
     pub ingestion: IngestionState,
     pub recon_processor_status: watch::Sender<ReconProcessorStatus>,
     pub linking_processor_status: watch::Sender<LinkingProcessorStatus>,
+    pub staging_entry_retry_jobs: watch::Sender<StagingEntryRetryJobs>,
     pub encryption_client: ApplicationEncryptionClient,
     pub user_client: external_services::UserClient,
     pub api_key_hash_key: ApiKeyHashKey,

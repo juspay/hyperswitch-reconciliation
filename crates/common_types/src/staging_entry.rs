@@ -17,6 +17,7 @@ pub struct ListStagingEntriesFilters {
     pub entry_type: Option<Vec<BalanceDirection>>,
     pub account_id: Option<String>,
     pub transformation_history_id: Option<String>,
+    pub ingestion_history_id: Option<String>,
     pub currency: Option<Vec<Currency>>,
     pub time_range: Option<TimeRange>,
     pub staging_entry_id: Option<String>,

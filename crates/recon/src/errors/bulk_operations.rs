@@ -13,6 +13,9 @@ pub enum BulkOperationError {
 
     #[error("Bulk operation exceeds record limit: max {max}")]
     RecordLimitExceeded { max: usize },
+
+    #[error("A staging entry retry is already in progress for this profile")]
+    RetryAlreadyInProgress,
 }
 
 pub type BulkOperationResult<T> = Result<T, Report<BulkOperationError>>;
@@ -26,6 +29,9 @@ impl ErrorSwitchFrom<BulkOperationError> for ApiErrorPayload {
             }
             BulkOperationError::RecordLimitExceeded { .. } => {
                 Self::BadRequest(ApiError::new("RE", 1401, error.to_string(), None))
+            }
+            BulkOperationError::RetryAlreadyInProgress => {
+                Self::Conflict(ApiError::new("RE", 1402, error.to_string(), None))
             }
         }
     }

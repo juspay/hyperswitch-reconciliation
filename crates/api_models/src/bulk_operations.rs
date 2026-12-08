@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    staging_entry::ApiListStagingEntriesFilters, transaction::ApiTransactionAccountFilters,
+    staging_entry::ApiStagingEntryListFiltersV2, transaction::ApiTransactionAccountFilters,
 };
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -15,6 +15,7 @@ pub struct StagingEntryBulkOperationRequest {
 #[serde(rename_all = "snake_case")]
 pub enum StagingEntryBulkAction {
     Void { reason: Option<String> },
+    RetryManualReview { reason: Option<String> },
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -24,7 +25,7 @@ pub enum StagingEntryBulkSelection {
         ids: Vec<String>,
     },
     Filters {
-        filters: ApiListStagingEntriesFilters,
+        filters: Box<ApiStagingEntryListFiltersV2>,
     },
 }
 

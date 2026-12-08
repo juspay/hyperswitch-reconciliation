@@ -17,8 +17,9 @@ use common_enums::DieselStagingEntryStatus;
 use common_types::staging_entry::{
     status::{DomainStagingEntryStatus, StagingEntryManualReviewData},
     EditedData, ListStagingEntriesFilters, ManualReviewData, PendingData, PendingDataV1,
-    ProcessingErrorType, ProcessingErrorTypeV1, StagingEntryData as DieselStagingEntryData,
-    StagingEntryDataV2, StagingEntryListFiltersV2, VoidData,
+    ProcessingErrorType, ProcessingErrorTypeV1, RetriedData,
+    StagingEntryData as DieselStagingEntryData, StagingEntryDataV2, StagingEntryListFiltersV2,
+    VoidData,
 };
 use error_stack::ResultExt;
 use external_services::user::interfaces::UserInterface;
@@ -51,6 +52,13 @@ impl StagingEntryDataExt for StagingEntryDataV2 {
                         StagingEntryDataApi::Pending(PendingDataApi::Edited {
                             reason: match edited_data {
                                 EditedData::V1(v1_data) => v1_data.reason,
+                            },
+                        })
+                    }
+                    PendingDataV1::Retried(retried_data) => {
+                        StagingEntryDataApi::Pending(PendingDataApi::Retried {
+                            reason: match retried_data {
+                                RetriedData::V1(v1_data) => v1_data.reason,
                             },
                         })
                     }
@@ -186,6 +194,7 @@ impl ForeignFrom<ApiListStagingEntriesFilters> for ListStagingEntriesFilters {
             entry_type: value.entry_type,
             account_id: value.account_id,
             transformation_history_id: value.transformation_history_id,
+            ingestion_history_id: value.ingestion_history_id,
             currency: value.currency,
             time_range: value.time_range,
             staging_entry_id: value.staging_entry_id,
