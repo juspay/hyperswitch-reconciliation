@@ -1,11 +1,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use common_types::flow::{
-    EntryLinkFlowData, EntryLinkFlowDataV1, FlowNode, FlowPayload, FlowPayloadV1,
-};
+use common_types::flow::{FlowNode, FlowPayload, FlowPayloadV1};
 use diesel_models::{
     connection::WriteConnection,
-    entry_link::{EntryLink, EntryLinkUpdate, WalkDirection},
+    entry_link::WalkDirection,
     errors::DatabaseError,
     flow_config::FlowConfig,
     transaction_flow::{TransactionFlow, TransactionFlowNew, TransactionFlowUpdate},
@@ -29,85 +27,53 @@ use self::flow_paths::{diff_flow_paths, list_complete_paths, FlowPath};
 
 pub mod flow_paths;
 
-impl FlowProcessor for DomainEntryLink {
+impl FlowProcessor for FlowConfig {
     async fn create_context(
         &self,
         state: &AppState,
-        flow_configs: Vec<FlowConfig>,
+        entry_link: &DomainEntryLink,
         upstream_transaction_id: &str,
     ) -> FlowProcessingResult<EntryLinkFlowContext> {
         let mut context = EntryLinkFlowContext::default();
-        for flow_config in &flow_configs {
-            FlowGraph::new(flow_config)
-                .add_flow_changes(
-                    state,
-                    upstream_transaction_id,
-                    &self.link_config_id,
-                    &mut context,
-                )
-                .await?;
-        }
+        FlowGraph::new(self)
+            .add_flow_changes(
+                state,
+                upstream_transaction_id,
+                &entry_link.link_config_id,
+                &mut context,
+            )
+            .await?;
 
         Ok(context)
     }
+}
 
-    async fn process_context(
-        &self,
-        state: &AppState,
-        context: EntryLinkFlowContext,
-    ) -> FlowProcessingResult<()> {
-        let conn =
-            state
-                .store
-                .write_conn()
-                .await
-                .change_context(FlowProcessingError::InternalError(
-                    "Failed to get database connection".to_string(),
-                ))?;
-        let entry_link_id = self.id.clone();
+impl EntryLinkFlowContext {
+    pub async fn process_context(self, conn: &impl WriteConnection) -> Result<(), DatabaseError> {
+        TransactionFlowNew::bulk_insert_chunked(conn, self.new_transaction_flows)
+            .await
+            .map_err(|e| {
+                logging::error!("Failed to bulk insert transaction flows: {:?}", e);
+                *e.current_context()
+            })?;
 
-        conn.transaction(|conn| async move {
-            TransactionFlowNew::bulk_insert_chunked(&conn, context.new_transaction_flows)
-                .await
-                .map_err(|e| {
-                    logging::error!("Failed to bulk insert transaction flows: {:?}", e);
-                    *e.current_context()
-                })?;
-
-            for extended_transaction_flow in context.extended_transaction_flows {
-                TransactionFlow::update_by_id(
-                    &conn,
-                    &extended_transaction_flow.transaction_flow_id,
-                    TransactionFlowUpdate::PayloadUpdate {
-                        payload: extended_transaction_flow.payload,
-                    }
-                    .into(),
-                )
-                .await
-                .map_err(|e| {
-                    logging::error!("Failed to extend transaction flow: {:?}", e);
-                    *e.current_context()
-                })?;
-            }
-
-            EntryLink::update_by_id(
-                &conn,
-                &entry_link_id,
-                EntryLinkUpdate::FlowUpdate {
-                    data: EntryLinkFlowData::V1(EntryLinkFlowDataV1::Processed),
+        for extended_transaction_flow in self.extended_transaction_flows {
+            TransactionFlow::update_by_id(
+                conn,
+                &extended_transaction_flow.transaction_flow_id,
+                TransactionFlowUpdate::PayloadUpdate {
+                    payload: extended_transaction_flow.payload,
                 }
                 .into(),
             )
             .await
             .map_err(|e| {
-                logging::error!("Failed to mark entry link flow as processed: {:?}", e);
+                logging::error!("Failed to extend transaction flow: {:?}", e);
                 *e.current_context()
             })?;
+        }
 
-            Result::<_, DatabaseError>::Ok(())
-        })
-        .await
-        .change_context(FlowProcessingError::DatabaseError)
+        Ok(())
     }
 }
 
