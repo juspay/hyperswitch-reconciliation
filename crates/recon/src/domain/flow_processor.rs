@@ -33,15 +33,12 @@ pub enum FlowProcessingError {
 
     #[error("No flow config found for processing")]
     NoFlowConfigFound,
+
+    #[error("Flow exceeds the maximum depth of {MAX_FLOW_DEPTH} transactions")]
+    MaxFlowDepthExceeded,
 }
 
 type FlowProcessingResult<T> = Result<T, Report<FlowProcessingError>>;
-
-fn max_flow_depth_exceeded() -> Report<FlowProcessingError> {
-    Report::new(FlowProcessingError::InternalError(format!(
-        "Flow exceeds the maximum depth of {MAX_FLOW_DEPTH} transactions"
-    )))
-}
 
 pub async fn process_entry_link_core(
     state: &AppState,

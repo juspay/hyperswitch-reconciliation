@@ -12,6 +12,9 @@ impl From<FlowProcessingError> for FlowProcessingErrorType {
                 message: error.to_string(),
             },
             FlowProcessingError::NoFlowConfigFound => FlowProcessingErrorTypeV1::NoFlowConfigFound,
+            FlowProcessingError::MaxFlowDepthExceeded => {
+                FlowProcessingErrorTypeV1::MaxFlowDepthExceeded
+            }
         })
     }
 }

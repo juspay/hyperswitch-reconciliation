@@ -5,12 +5,12 @@ use common_types::flow::{
 };
 use diesel_models::{
     connection::WriteConnection,
-    entry_link::{DieselEntryLink, EntryLinkUpdate, WalkDirection},
+    entry_link::{EntryLink, EntryLinkUpdate, WalkDirection},
     errors::DatabaseError,
     flow_config::FlowConfig,
-    transaction_flow::{DieselTransactionFlow, TransactionFlowNew, TransactionFlowUpdate},
+    transaction_flow::{TransactionFlow, TransactionFlowNew, TransactionFlowUpdate},
 };
-use error_stack::ResultExt;
+use error_stack::{Report, ResultExt};
 use recon_domain_models::entry_link::DomainEntryLink;
 use recon_env::logging;
 use storage_impl::{
@@ -19,8 +19,8 @@ use storage_impl::{
 
 use crate::{
     domain::flow_processor::{
-        max_flow_depth_exceeded, EntryLinkFlowContext, ExtendedTransactionFlow,
-        FlowProcessingError, FlowProcessingResult, FlowProcessor, MAX_FLOW_DEPTH,
+        EntryLinkFlowContext, ExtendedTransactionFlow, FlowProcessingError, FlowProcessingResult,
+        FlowProcessor, MAX_FLOW_DEPTH,
     },
     routes::AppState,
 };
@@ -75,7 +75,7 @@ impl FlowProcessor for DomainEntryLink {
                 })?;
 
             for extended_transaction_flow in context.extended_transaction_flows {
-                DieselTransactionFlow::update_by_id(
+                TransactionFlow::update_by_id(
                     &conn,
                     &extended_transaction_flow.transaction_flow_id,
                     TransactionFlowUpdate::PayloadUpdate {
@@ -90,7 +90,7 @@ impl FlowProcessor for DomainEntryLink {
                 })?;
             }
 
-            DieselEntryLink::update_by_id(
+            EntryLink::update_by_id(
                 &conn,
                 &entry_link_id,
                 EntryLinkUpdate::FlowUpdate {
@@ -211,7 +211,7 @@ impl<'a> FlowGraph<'a> {
         while !frontier.is_empty() {
             depth += 1;
             if depth > MAX_FLOW_DEPTH {
-                return Err(max_flow_depth_exceeded());
+                return Err(Report::new(FlowProcessingError::MaxFlowDepthExceeded));
             }
 
             let edges = state
@@ -277,7 +277,7 @@ impl<'a> FlowGraph<'a> {
         while !frontier.is_empty() {
             depth += 1;
             if depth > MAX_FLOW_DEPTH {
-                return Err(max_flow_depth_exceeded());
+                return Err(Report::new(FlowProcessingError::MaxFlowDepthExceeded));
             }
 
             let edges = state

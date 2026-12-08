@@ -1,8 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 
-use crate::domain::flow_processor::{
-    max_flow_depth_exceeded, FlowProcessingResult, MAX_FLOW_DEPTH,
-};
+use error_stack::Report;
+
+use crate::domain::flow_processor::{FlowProcessingError, FlowProcessingResult, MAX_FLOW_DEPTH};
 
 pub type FlowPath = Vec<String>;
 
@@ -34,7 +34,7 @@ pub fn list_complete_paths(
         }
 
         if path.len() >= MAX_FLOW_DEPTH {
-            return Err(max_flow_depth_exceeded());
+            return Err(Report::new(FlowProcessingError::MaxFlowDepthExceeded));
         }
 
         for transaction_id in next_transaction_ids {
