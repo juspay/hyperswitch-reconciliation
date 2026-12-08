@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use diesel_models::{
     entry::Entry,
-    entry_link::{DieselEntryLink, EntryLinkUpdate, TransactionEdgeRow, WalkDirection},
+    entry_link::{EntryLink, EntryLinkUpdate, TransactionEdgeRow, WalkDirection},
     StorageResult,
 };
 
@@ -13,20 +13,17 @@ pub trait EntryLinkReadInterface {
         &self,
         entry_id: &str,
         profile_id: &str,
-    ) -> StorageResult<Vec<(DieselEntryLink, Entry)>>;
+    ) -> StorageResult<Vec<(EntryLink, Entry)>>;
 
-    async fn find_entry_link_by_id(&self, entry_link_id: &str) -> StorageResult<DieselEntryLink>;
+    async fn find_entry_link_by_id(&self, entry_link_id: &str) -> StorageResult<EntryLink>;
 
     async fn find_entry_link_by_profile_and_id(
         &self,
         profile_id: &str,
         entry_link_id: &str,
-    ) -> StorageResult<DieselEntryLink>;
+    ) -> StorageResult<EntryLink>;
 
-    async fn list_flow_pending_entry_links(
-        &self,
-        limit: u16,
-    ) -> StorageResult<Vec<DieselEntryLink>>;
+    async fn list_flow_pending_entry_links(&self, limit: u16) -> StorageResult<Vec<EntryLink>>;
 
     async fn list_transaction_edges(
         &self,
@@ -42,7 +39,7 @@ pub trait EntryLinkWriteInterface {
         &self,
         entry_link_id: &str,
         update: EntryLinkUpdate,
-    ) -> StorageResult<DieselEntryLink>;
+    ) -> StorageResult<EntryLink>;
 }
 
 #[async_trait]
@@ -51,32 +48,28 @@ impl EntryLinkReadInterface for Store {
         &self,
         entry_id: &str,
         profile_id: &str,
-    ) -> StorageResult<Vec<(DieselEntryLink, Entry)>> {
+    ) -> StorageResult<Vec<(EntryLink, Entry)>> {
         let conn = self.read_conn().await?;
-        DieselEntryLink::list_linked_entries_by_entry_id_and_profile_id(&conn, entry_id, profile_id)
-            .await
+        EntryLink::list_linked_entries_by_entry_id_and_profile_id(&conn, entry_id, profile_id).await
     }
 
-    async fn find_entry_link_by_id(&self, entry_link_id: &str) -> StorageResult<DieselEntryLink> {
+    async fn find_entry_link_by_id(&self, entry_link_id: &str) -> StorageResult<EntryLink> {
         let conn = self.read_conn().await?;
-        DieselEntryLink::find_by_id(&conn, entry_link_id).await
+        EntryLink::find_by_id(&conn, entry_link_id).await
     }
 
     async fn find_entry_link_by_profile_and_id(
         &self,
         profile_id: &str,
         entry_link_id: &str,
-    ) -> StorageResult<DieselEntryLink> {
+    ) -> StorageResult<EntryLink> {
         let conn = self.read_conn().await?;
-        DieselEntryLink::find_by_profile_and_id(&conn, profile_id, entry_link_id).await
+        EntryLink::find_by_profile_and_id(&conn, profile_id, entry_link_id).await
     }
 
-    async fn list_flow_pending_entry_links(
-        &self,
-        limit: u16,
-    ) -> StorageResult<Vec<DieselEntryLink>> {
+    async fn list_flow_pending_entry_links(&self, limit: u16) -> StorageResult<Vec<EntryLink>> {
         let conn = self.read_conn().await?;
-        DieselEntryLink::list_flow_pending(&conn, limit).await
+        EntryLink::list_flow_pending(&conn, limit).await
     }
 
     async fn list_transaction_edges(
@@ -86,8 +79,7 @@ impl EntryLinkReadInterface for Store {
         direction: WalkDirection,
     ) -> StorageResult<Vec<TransactionEdgeRow>> {
         let conn = self.read_conn().await?;
-        DieselEntryLink::list_transaction_edges(&conn, transaction_ids, link_config_ids, direction)
-            .await
+        EntryLink::list_transaction_edges(&conn, transaction_ids, link_config_ids, direction).await
     }
 }
 
@@ -97,8 +89,8 @@ impl EntryLinkWriteInterface for Store {
         &self,
         entry_link_id: &str,
         update: EntryLinkUpdate,
-    ) -> StorageResult<DieselEntryLink> {
+    ) -> StorageResult<EntryLink> {
         let conn = self.write_conn().await?;
-        DieselEntryLink::update_by_id(&conn, entry_link_id, update.into()).await
+        EntryLink::update_by_id(&conn, entry_link_id, update.into()).await
     }
 }

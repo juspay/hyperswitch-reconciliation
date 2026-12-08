@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use diesel_models::{
-    transaction_flow::{DieselTransactionFlow, TransactionFlowNew},
+    transaction_flow::{TransactionFlow, TransactionFlowNew},
     StorageResult,
 };
 
@@ -12,7 +12,7 @@ pub trait TransactionFlowReadInterface {
         &self,
         flow_config_id: &str,
         anchor_transaction_ids: &[String],
-    ) -> StorageResult<Vec<DieselTransactionFlow>>;
+    ) -> StorageResult<Vec<TransactionFlow>>;
 }
 
 #[async_trait]
@@ -20,7 +20,7 @@ pub trait TransactionFlowWriteInterface {
     async fn insert_transaction_flow(
         &self,
         transaction_flow: TransactionFlowNew,
-    ) -> StorageResult<DieselTransactionFlow>;
+    ) -> StorageResult<TransactionFlow>;
 }
 
 #[async_trait]
@@ -29,14 +29,10 @@ impl TransactionFlowReadInterface for Store {
         &self,
         flow_config_id: &str,
         anchor_transaction_ids: &[String],
-    ) -> StorageResult<Vec<DieselTransactionFlow>> {
+    ) -> StorageResult<Vec<TransactionFlow>> {
         let conn = self.read_conn().await?;
-        DieselTransactionFlow::list_by_config_and_anchors(
-            &conn,
-            flow_config_id,
-            anchor_transaction_ids,
-        )
-        .await
+        TransactionFlow::list_by_config_and_anchors(&conn, flow_config_id, anchor_transaction_ids)
+            .await
     }
 }
 
@@ -45,7 +41,7 @@ impl TransactionFlowWriteInterface for Store {
     async fn insert_transaction_flow(
         &self,
         transaction_flow: TransactionFlowNew,
-    ) -> StorageResult<DieselTransactionFlow> {
+    ) -> StorageResult<TransactionFlow> {
         let conn = self.write_conn().await?;
         transaction_flow.insert(&conn).await
     }
