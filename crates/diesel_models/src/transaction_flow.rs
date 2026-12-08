@@ -7,7 +7,7 @@ use crate::schema::transaction_flow;
 
 #[derive(Clone, Debug, Queryable)]
 #[diesel(table_name = transaction_flow)]
-pub struct DieselTransactionFlow {
+pub struct TransactionFlow {
     pub id: String,
     pub profile_id: String,
     pub flow_config_id: String,

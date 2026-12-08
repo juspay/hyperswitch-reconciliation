@@ -8,7 +8,7 @@ use crate::schema::entry_link;
 
 #[derive(Clone, Debug, Queryable)]
 #[diesel(table_name = entry_link)]
-pub struct DieselEntryLink {
+pub struct EntryLink {
     pub id: String,
     pub profile_id: String,
     pub account_id: String,

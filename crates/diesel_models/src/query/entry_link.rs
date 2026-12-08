@@ -9,7 +9,7 @@ use crate::{
     connection::{ReadConnection, WriteConnection},
     entry::Entry,
     entry_link::{
-        DieselEntryLink, EntryLinkNew, EntryLinkUpdateInternal, TransactionEdgeRow, WalkDirection,
+        EntryLink, EntryLinkNew, EntryLinkUpdateInternal, TransactionEdgeRow, WalkDirection,
     },
     errors::DatabaseError,
     query::generics,
@@ -19,7 +19,7 @@ use crate::{
 
 const ENTRY_LINK_BATCH_CHUNK_SIZE: usize = 1000;
 
-impl DieselEntryLink {
+impl EntryLink {
     pub async fn list_linked_entries_by_entry_id_and_profile_id(
         conn: &impl ReadConnection,
         entry_id: &str,
@@ -180,14 +180,14 @@ impl DieselEntryLink {
 }
 
 impl EntryLinkNew {
-    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<DieselEntryLink> {
+    pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<EntryLink> {
         generics::generic_insert(conn, self).await
     }
 
     pub async fn bulk_insert_chunked(
         conn: &impl WriteConnection,
         entry_links: Vec<Self>,
-    ) -> StorageResult<Vec<DieselEntryLink>> {
+    ) -> StorageResult<Vec<EntryLink>> {
         if entry_links.is_empty() {
             return Ok(Vec::new());
         }
@@ -195,7 +195,7 @@ impl EntryLinkNew {
         let entry_link_count = entry_links.len();
 
         conn.transaction(|conn| async move {
-            let mut inserted_entry_links: Vec<DieselEntryLink> = Vec::with_capacity(entry_link_count);
+            let mut inserted_entry_links: Vec<EntryLink> = Vec::with_capacity(entry_link_count);
 
             for (chunk_idx, chunk) in
                 chunked(entry_links, ENTRY_LINK_BATCH_CHUNK_SIZE).enumerate()
@@ -204,7 +204,7 @@ impl EntryLinkNew {
                 let query = diesel::insert_into(entry_link::table).values(chunk);
                 logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
-                let rows: Vec<DieselEntryLink> =
+                let rows: Vec<EntryLink> =
                     generics::db_metrics::track_database_call::<entry_link::table, _, _>(
                         query.get_results_async(conn.inner()),
                         generics::db_metrics::DatabaseOperation::Insert,
