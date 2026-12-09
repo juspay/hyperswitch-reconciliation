@@ -16,6 +16,8 @@ pub mod bulk_operations;
 pub mod business_profile_test;
 pub mod entry_test;
 pub mod exception_management_test;
+pub mod flow_config_test;
+pub mod flow_processor_test;
 pub mod health_test;
 pub mod ingestion_test;
 pub mod link_config_test;
