@@ -5,7 +5,7 @@ use utoipa::{
 
 use crate::routes::{
     account::AccountApi, api_key::ApiKeyApi, audit_trail::AuditTrailApi, auth::AuthApi,
-    business_profile::BusinessProfileApi, entry::EntryApi,
+    business_profile::BusinessProfileApi, entry::EntryApi, entry_link::EntryLinkApi,
     exception_management::ExceptionManagementApi, flow_config::FlowConfigApi,
     flow_processor::FlowProcessorApi, health::HealthApi, ingestion::IngestionApi,
     link_config::LinkConfigApi, linking_processor::LinkingProcessorApi,
@@ -113,6 +113,7 @@ pub fn create_openapi() -> OpenApi {
     openapi.merge(StagingEntryApi::openapi());
     openapi.merge(TransactionApi::openapi());
     openapi.merge(EntryApi::openapi());
+    openapi.merge(EntryLinkApi::openapi());
     openapi.merge(OverviewApi::openapi());
     openapi.merge(ReconRuleApi::openapi());
     openapi.merge(LinkConfigApi::openapi());

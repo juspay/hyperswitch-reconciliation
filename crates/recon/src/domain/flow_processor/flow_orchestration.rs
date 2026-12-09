@@ -20,6 +20,7 @@ pub async fn flow_orchestration(
             &entry_link.profile_id,
             ListFlowConfigsFilters {
                 is_active: Some(true),
+                rule_id: None,
             },
         )
         .await

@@ -11,7 +11,7 @@
 - `database`: plain `SELECT 1` - read only, by choice. Hyperswitch's router also inserts/deletes a `configs` row; recon never writes from a health check
 - `encryption`: keymanager `GET {url}/health` over recon's existing **mTLS client**, via `common_utils::keymanager::health_check_key_manager`. Don't switch to the keymanager's plain-HTTP management endpoint - the mTLS path is what recon actually depends on. No tenant header needed
 - `user_client`: Hyperswitch's **shallow** `GET {base_url}/health`, not `/health/ready` - otherwise a Hyperswitch Redis/locker blip would mark recon unhealthy
-- `recon_processor` / `linking_processor`: each task owns the only `Receiver` on its `watch` channel and loops forever, so `Sender::receiver_count() == 0` means it exited or panicked. An admin-stopped processor is still healthy; its run state is on the `recon_engine/status` API, not here
+- `recon_processor` / `linking_processor` / `flow_processor`: each task owns the only `Receiver` on its `watch` channel and loops forever, so `Sender::receiver_count() == 0` means it exited or panicked. An admin-stopped processor is still healthy; its run state is on the `recon_engine/status` API, not here
 - Local encryption and the mock user client have nothing external to check: their `health_check()` returns `Ok(())`, so they report `healthy`
 
 ## Deliberately Not Checked

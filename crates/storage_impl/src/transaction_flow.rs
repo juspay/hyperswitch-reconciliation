@@ -8,6 +8,11 @@ use crate::Store;
 
 #[async_trait]
 pub trait TransactionFlowReadInterface {
+    async fn list_transaction_flows_by_flow_config_id(
+        &self,
+        flow_config_id: &str,
+    ) -> StorageResult<Vec<TransactionFlow>>;
+
     async fn list_transaction_flows_by_config_and_anchors(
         &self,
         flow_config_id: &str,
@@ -25,6 +30,14 @@ pub trait TransactionFlowWriteInterface {
 
 #[async_trait]
 impl TransactionFlowReadInterface for Store {
+    async fn list_transaction_flows_by_flow_config_id(
+        &self,
+        flow_config_id: &str,
+    ) -> StorageResult<Vec<TransactionFlow>> {
+        let conn = self.read_conn().await?;
+        TransactionFlow::list_by_flow_config_id(&conn, flow_config_id).await
+    }
+
     async fn list_transaction_flows_by_config_and_anchors(
         &self,
         flow_config_id: &str,

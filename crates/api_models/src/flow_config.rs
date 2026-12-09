@@ -37,3 +37,16 @@ pub struct GetFlowConfigResponse {
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub last_modified_at: PrimitiveDateTime,
 }
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct GetTransactionFlowResponse {
+    pub transaction_flow_id: String,
+    pub profile_id: String,
+    pub flow_config_id: String,
+    pub anchor_transaction_id: String,
+    pub transaction_ids: Vec<String>,
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub created_at: PrimitiveDateTime,
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub last_modified_at: PrimitiveDateTime,
+}
