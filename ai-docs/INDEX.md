@@ -28,6 +28,9 @@ Look in `domains/[feature]/` and read ALL files present:
 <!-- AI-UPDATED: 2026-10-23 - Link config updates, inline processing, and linked-entry lookup navigation -->
 - `linking/` - Entry linking across transaction/confirmation flows on one account
   - [AGENT-NOTES.md](domains/linking/AGENT-NOTES.md) - Final/provisional links, config API/update constraints, matching keys, admin inline processing, linked-entry lookup, enqueue/retry limits, and migration/worker contracts
+<!-- AI-UPDATED: 2026-12-07 - Transaction flows -->
+- `flows/` - Transaction flows: flow configs (rule graphs over link configs) and the flow processor that stores every anchor-to-end path of linked transactions
+  - [AGENT-NOTES.md](domains/flows/AGENT-NOTES.md) - Config validation and immutability, anchor refresh, enqueue/inline processing, failure paths, serialization contract, and storage gotchas
 - `external-services/` - Secret management, AWS S3/OCI file storage, FaaS invocation, Invokr scheduling, and external integrations
 - `file-storage/` - File upload/download API validation, organization, and storage integration gotchas
 - `api-keys/` - API keys: table, store, hashing, management endpoints, and authentication
