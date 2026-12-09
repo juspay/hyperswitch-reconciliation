@@ -5,6 +5,7 @@ pub mod auth;
 pub mod bulk_operations;
 pub mod business_profile;
 pub mod entry;
+pub mod entry_link;
 pub mod errors;
 pub mod flow_config;
 pub mod flow_processor;

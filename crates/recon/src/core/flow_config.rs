@@ -1,11 +1,15 @@
 use api_models::flow_config::{
     FlowConfigCreateRequest, FlowConfigUpdateRequest, GetFlowConfigResponse,
+    GetTransactionFlowResponse,
 };
 use common_types::flow::ListFlowConfigsFilters;
 use common_utils::auth::AuthContext;
 use diesel_models::flow_config::{FlowConfigNew, FlowConfigUpdate};
 use error_stack::ResultExt;
-use storage_impl::flow_config::{FlowConfigReadInterface, FlowConfigWriteInterface};
+use storage_impl::{
+    flow_config::{FlowConfigReadInterface, FlowConfigWriteInterface},
+    transaction_flow::TransactionFlowReadInterface,
+};
 
 use crate::{
     errors::{
@@ -13,7 +17,9 @@ use crate::{
         flow_config::{FlowConfigError, FlowConfigResponse},
     },
     types::ApplicationResponse,
-    utils::flow_config::{FlowConfigAdjacencyApiExt, FlowConfigExt, FlowConfigValidator},
+    utils::flow_config::{
+        FlowConfigAdjacencyApiExt, FlowConfigExt, FlowConfigValidator, TransactionFlowExt,
+    },
     AppState,
 };
 
@@ -129,4 +135,22 @@ pub async fn update_flow_config(
     };
 
     Ok(ApplicationResponse::json(config.to_api_response()))
+}
+
+pub async fn list_transaction_flows_by_flow_config_id(
+    state: &AppState,
+    flow_config_id: &str,
+) -> FlowConfigResponse<Vec<GetTransactionFlowResponse>> {
+    let transaction_flows = state
+        .store
+        .list_transaction_flows_by_flow_config_id(flow_config_id)
+        .await
+        .change_context(FlowConfigError::InternalServerError)?;
+
+    Ok(ApplicationResponse::json(
+        transaction_flows
+            .into_iter()
+            .map(|transaction_flow| transaction_flow.to_api_response())
+            .collect(),
+    ))
 }

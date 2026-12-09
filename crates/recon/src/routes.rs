@@ -7,6 +7,7 @@ pub use app::{AppState, IngestionState};
 pub mod api_docs;
 pub mod business_profile;
 pub mod entry;
+pub mod entry_link;
 pub mod exception_management;
 pub mod flow_config;
 pub mod flow_processor;

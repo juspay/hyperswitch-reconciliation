@@ -68,6 +68,7 @@ impl FlowConfigData {
 #[derive(Clone, Debug, Default, Deserialize, IntoParams, ToSchema)]
 pub struct ListFlowConfigsFilters {
     pub is_active: Option<bool>,
+    pub rule_id: Option<String>,
 }
 
 #[derive(

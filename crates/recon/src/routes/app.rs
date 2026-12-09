@@ -21,10 +21,10 @@ const INGESTION_UPLOAD_TOTAL_LIMIT_BYTES: usize = 25 * 1024 * 1024;
 const INGESTION_UPLOAD_MEMORY_LIMIT_BYTES: usize = 25 * 1024 * 1024;
 
 use super::{
-    account, api_docs, audit_trail, auth, business_profile, entry, exception_management,
-    flow_config, flow_processor, health, ingestion, link_config, linking_processor,
-    merchant_account, metadata_schema, overview, recon_engine, recon_rule, reporting,
-    staging_entry, transaction, transformation,
+    account, api_docs, audit_trail, auth, business_profile, entry, entry_link,
+    exception_management, flow_config, flow_processor, health, ingestion, link_config,
+    linking_processor, merchant_account, metadata_schema, overview, recon_engine, recon_rule,
+    reporting, staging_entry, transaction, transformation,
 };
 
 #[derive(Clone)]
@@ -202,6 +202,19 @@ impl Entry {
     }
 }
 
+pub struct EntryLink;
+
+impl EntryLink {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/entry_link")
+            .app_data(web::Data::new(state))
+            .service(
+                web::resource("/{entry_link_id}")
+                    .route(web::get().to(entry_link::get_entry_link_by_id)),
+            )
+    }
+}
+
 pub struct Transaction;
 
 impl Transaction {
@@ -320,6 +333,10 @@ impl FlowConfig {
                 web::resource("/{flow_config_id}")
                     .route(web::get().to(flow_config::get_flow_config_by_id))
                     .route(web::put().to(flow_config::update_flow_config)),
+            )
+            .service(
+                web::resource("/{flow_config_id}/transaction_flows")
+                    .route(web::get().to(flow_config::list_transaction_flows_by_flow_config_id)),
             )
     }
 }

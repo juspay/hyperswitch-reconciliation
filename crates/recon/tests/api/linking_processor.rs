@@ -35,14 +35,14 @@ use crate::{
     common::{TestApp, TestClient},
 };
 
-struct LinkingSetup {
-    config: LinkConfigCreateRequest,
-    balancing_account_id: String,
-    transaction_transformation_id: String,
-    confirmation_transformation_id: String,
+pub struct LinkingSetup {
+    pub config: LinkConfigCreateRequest,
+    pub balancing_account_id: String,
+    pub transaction_transformation_id: String,
+    pub confirmation_transformation_id: String,
 }
 
-async fn setup_linking(
+pub async fn setup_linking(
     client: &TestClient,
     token: &str,
     merchant_id: &MerchantId,
@@ -118,7 +118,7 @@ async fn setup_linking(
     }
 }
 
-async fn create_config(
+pub async fn create_config(
     client: &TestClient,
     token: &str,
     request: &LinkConfigCreateRequest,
@@ -134,7 +134,7 @@ async fn create_config(
     config.link_config_id
 }
 
-async fn update_config(client: &TestClient, token: &str, id: &str, update: Value) {
+pub async fn update_config(client: &TestClient, token: &str, id: &str, update: Value) {
     let response = client
         .put(&format!("/link_configs/{id}"))
         .with_auth(token)
@@ -185,7 +185,7 @@ fn transaction_request(
     }
 }
 
-async fn create_entries(
+pub async fn create_entries(
     client: &TestClient,
     token: &str,
     request: &TransactionRequest,
@@ -276,7 +276,7 @@ async fn get_entry(client: &TestClient, token: &str, entry_id: &str) -> GetEntry
     client.expect_success(response).await
 }
 
-async fn linked_entries(
+pub async fn linked_entries(
     client: &TestClient,
     token: &str,
     entry_id: &str,
@@ -311,7 +311,7 @@ async fn process_entry(
     result
 }
 
-async fn process_success(client: &TestClient, token: &str, entry: &GetEntryResponse) {
+pub async fn process_success(client: &TestClient, token: &str, entry: &GetEntryResponse) {
     let result = process_entry(client, token, entry).await;
     assert!(
         matches!(result, LinkingTriggerResponse::Success),
@@ -357,7 +357,7 @@ async fn assert_links(
     links
 }
 
-async fn assert_api_error(response: reqwest::Response, status: u16, code: &str) {
+pub async fn assert_api_error(response: reqwest::Response, status: u16, code: &str) {
     assert_eq!(response.status(), status);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["error"]["code"], code, "{body}");
