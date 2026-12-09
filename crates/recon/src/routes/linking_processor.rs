@@ -93,7 +93,7 @@ pub async fn enqueue_entry(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconTransactionWrite),
+        JwtAuth::basic(Permission::ProfileReconLinkingWrite),
         &http_req,
         state,
         |state, auth| async move {

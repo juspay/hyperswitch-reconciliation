@@ -56,7 +56,7 @@ Example stored trigger value for either config side (the API omits `trigger_vers
 
 ## Config API and Update Constraints
 
-- Config APIs use JWT profile scope: `GET /link_configs` and `GET /link_configs/{link_config_id}` require `ProfileReconRuleRead`; `POST /link_configs` and `PUT /link_configs/{link_config_id}` require `ProfileReconRuleWrite`. Listing includes inactive configs and sorts by ascending priority, then ID; processing selects only active configs and prefers the highest priority.
+- Config APIs use JWT profile scope: `GET /link_configs` and `GET /link_configs/{link_config_id}` require `ProfileReconLinkingRead`; `POST /link_configs` and `PUT /link_configs/{link_config_id}` require `ProfileReconLinkingWrite`. Listing includes inactive configs and sorts by ascending priority, then ID; processing selects only active configs and prefers the highest priority.
 - **The account cannot be changed after creation.** `account_id` is absent from both the update request and Diesel changeset. Serde ignores unknown request fields, so sending it in a PUT does not move the config or produce a validation error. Create another config for a different account.
 - `LinkConfigValidator::validate_with_db` validates the create account and both rules against the JWT profile. Updates validate supplied rules, triggers, identifiers, and priority; omitted fields are not revalidated. Blank IDs follow lookup and return 404; storage failures return 500.
 - Profile ownership does not prove rule/account compatibility: validation does not check that either rule uses the config's account or has the intended processing side. Config authors must align these with the entries that will be processed.
@@ -112,6 +112,8 @@ Example composite identifier stored in `link_search_identifier`:
 
 ## Processor and Worker Ownership
 
+- Linking JWT endpoints require `ProfileReconLinkingRead`/`Write`; the profile status endpoint also uses Read. Register/grant these permissions in Hyperswitch before deploying Recon enforcement. Existing custom roles need explicit new grants; legacy rule/transaction permissions do not substitute. Admin-only processor controls are unchanged.
+
 - Server initialization spawns a separate linking processor, initially `Stopped`. Starting the recon processor does not start linking.
 - Admin endpoints: `GET /linking_processor/status` returns `{"status":"stopped"}` or `{"status":"running"}`; `POST` to the same path accepts that shape and returns HTTP 200.
 - Status-control authentication is `AdminApiAuth` (`Authorization: admin-api-key=<secret>`). Status lives in an in-process watch channel, is not persisted, and controls that application instance. Enqueue uses JWT authentication instead (see below).
@@ -130,14 +132,14 @@ Example composite identifier stored in `link_search_identifier`:
 
 ## Reading Linked Entries
 
-- `GET /entries/{entry_id}/linked_entries` uses JWT `ProfileReconTransactionRead`. It checks the requested entry's account against the JWT profile before querying; missing or foreign-profile entries return 404, while an owned entry with no links returns `[]`.
+- `GET /entries/{entry_id}/linked_entries` uses JWT `ProfileReconLinkingRead`. It checks the requested entry's account against the JWT profile before querying; missing or foreign-profile entries return 404, while an owned entry with no links returns `[]`.
 - Lookup works from either side using the physical entry ID. Each result contains `entry_link_id`, `link_config_id`, link `status` (`final` / `provisional`), and the **counterpart** as a full `GetEntryResponse`; its nested `entry.status` is the separate reconciliation status.
 - Results include all matching link rows, ordered by `(entry_link.created_at ASC, entry_link.id ASC)`, without pagination, latest-version filtering, or final-only filtering. Preserve historical provisional counterparts rather than collapsing by logical transaction ID.
 - The query filters `entry_link.profile_id` and joins the counterpart entry directly; it does not revalidate every counterpart account or require an active config. Correct link-row ownership remains a write-time invariant. Counterparts use the normal merchant-scoped entry decryption path; a conversion failure fails the whole response.
 
 ## Explicit Enqueue and Retry
 
-- `POST /linking_processor/{entry_id}/enqueue` takes a physical `entry.id`, with no request body. It uses `JwtAuth::basic(Permission::ProfileReconTransactionWrite)` and returns HTTP 200 after resetting `linking_status` and `linking_data` to Pending. It does not run linking inline or start the processor.
+- `POST /linking_processor/{entry_id}/enqueue` takes a physical `entry.id`, with no request body. It uses `JwtAuth::basic(Permission::ProfileReconLinkingWrite)` and returns HTTP 200 after resetting `linking_status` and `linking_data` to Pending. It does not run linking inline or start the processor.
 - Ownership is checked through `find_account_by_profile_id_and_account_id` against the JWT profile before checking status. A missing entry or an account outside that profile returns 404 `LP_2001`; storage failures map to 500 `LP_2000`.
 <!-- AI-UPDATED: 2026-11-04 - Enqueue eligibility uses an exhaustive predicate -->
 - **Only Failed linking statuses can be enqueued.** `DomainEntryLinkingStatus::is_enqueuable()` is an exhaustive match, so a new top-level status must opt in or out. New failure reasons are enqueueable through `Failed(_)` without a separate decision. The error's expected statuses are `DomainEntryLinkingStatus::iter()` filtered by that predicate. `iter()` goes through the flat Diesel enum, since deriving `EnumIter` on the domain enum would yield a single `Failed` value. Convert the Diesel status to domain before checking eligibility. Pending and Processed return HTTP 400 `LP_2002` (`InvalidEntryLinkingStatus`), with the current and expected statuses in the error message. Eligibility uses `entry.linking_status`, independently of reconciliation `entry.status`.

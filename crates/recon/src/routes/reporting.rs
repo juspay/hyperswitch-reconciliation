@@ -112,7 +112,7 @@ pub async fn trigger_transaction_flow_report(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconTransactionRead),
+        JwtAuth::basic(Permission::ProfileReconFlowRead),
         &http_req,
         state,
         |state, auth| async move {

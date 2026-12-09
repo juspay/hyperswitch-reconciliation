@@ -244,7 +244,7 @@ pub async fn get_linking_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        JwtAuth::with_profile(profile_id, Permission::ProfileReconTransactionRead),
+        JwtAuth::with_profile(profile_id, Permission::ProfileReconLinkingRead),
         &http_req,
         state,
         |state, auth| async move { core::business_profile::get_linking_status(state, auth).await },
@@ -275,7 +275,7 @@ pub async fn get_flow_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        JwtAuth::with_profile(profile_id, Permission::ProfileReconTransactionRead),
+        JwtAuth::with_profile(profile_id, Permission::ProfileReconFlowRead),
         &http_req,
         state,
         |state, auth| async move { core::business_profile::get_flow_status(state, auth).await },
