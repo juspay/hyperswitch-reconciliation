@@ -1,6 +1,6 @@
-use api_models::flow_processor::{
-    FlowProcessorStatusRequest, FlowProcessorStatusResponse, FlowProcessorStatusUpdateQuery,
-    FlowProcessorStatusUpdateResponse, FlowStatusContext, FlowTriggerResponse,
+use api_models::{
+    flow_processor::{FlowProcessorStatusResponse, FlowTriggerResponse},
+    recon_engine::FlowStatusContext,
 };
 use common_enums::FlowProcessorStatus;
 use common_types::flow::{
@@ -25,59 +25,16 @@ use crate::{
     types::ApplicationResponse,
 };
 
-const NULL_FLOW_UPDATE_LIMIT: u16 = 5000;
-
 pub async fn set_processor_status(
     state: AppState,
-    request: FlowProcessorStatusRequest,
-    query: FlowProcessorStatusUpdateQuery,
-) -> FlowProcessorResponse<FlowProcessorStatusUpdateResponse> {
-    let next_cursor = match request.flow_status_context {
-        Some(context) => {
-            update_null_flow_status(&state, context, request.cursor, query.limit).await?
-        }
-        None => None,
-    };
+    status: FlowProcessorStatus,
+) -> FlowProcessorResponse<()> {
+    state
+        .flow_processor_status
+        .send(status)
+        .map_err(|_| FlowProcessorError::InternalServerError)?;
 
-    if let Some(status) = request.status {
-        state
-            .flow_processor_status
-            .send(status)
-            .map_err(|_| FlowProcessorError::InternalServerError)?;
-    }
-
-    Ok(ApplicationResponse::json(
-        FlowProcessorStatusUpdateResponse { next_cursor },
-    ))
-}
-
-async fn update_null_flow_status(
-    state: &AppState,
-    context: FlowStatusContext,
-    cursor: Option<String>,
-    limit: Option<u16>,
-) -> FlowProcessorResult<Option<String>> {
-    let failure = match context {
-        FlowStatusContext::NoFlowConfigFound => FlowProcessingError::NoFlowConfigFound,
-    };
-
-    let entry_link_ids = state
-        .store
-        .update_null_entry_link_flow(
-            cursor,
-            failed_flow_data(failure),
-            limit
-                .unwrap_or(NULL_FLOW_UPDATE_LIMIT)
-                .clamp(1, NULL_FLOW_UPDATE_LIMIT),
-        )
-        .await
-        .change_context(FlowProcessorError::InternalServerError)?;
-    logging::info!(
-        "Set flow status on {} entry links for {context:?}",
-        entry_link_ids.len()
-    );
-
-    Ok(entry_link_ids.last().cloned())
+    Ok(ApplicationResponse::StatusOk)
 }
 
 pub async fn get_processor_status(
@@ -149,6 +106,37 @@ pub async fn process_entry_link(
 
     let response = process_entry_link_core(&state, entry_link).await?;
     Ok(ApplicationResponse::json(response))
+}
+
+const NULL_FLOW_UPDATE_LIMIT: u16 = 5000;
+
+pub async fn update_null_flow_status(
+    state: &AppState,
+    context: FlowStatusContext,
+    cursor: Option<String>,
+    limit: Option<u16>,
+) -> FlowProcessorResult<Option<String>> {
+    let failure = match context {
+        FlowStatusContext::NoFlowConfigFound => FlowProcessingError::NoFlowConfigFound,
+    };
+
+    let entry_link_ids = state
+        .store
+        .update_null_entry_link_flow(
+            cursor,
+            failed_flow_data(failure),
+            limit
+                .unwrap_or(NULL_FLOW_UPDATE_LIMIT)
+                .clamp(1, NULL_FLOW_UPDATE_LIMIT),
+        )
+        .await
+        .change_context(FlowProcessorError::InternalServerError)?;
+    logging::info!(
+        "Set flow status on {} entry links for {context:?}",
+        entry_link_ids.len()
+    );
+
+    Ok(entry_link_ids.last().cloned())
 }
 
 pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowProcessorStatus>) {

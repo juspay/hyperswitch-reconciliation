@@ -1,7 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::flow_processor::{
-    FlowProcessorStatusRequest, FlowProcessorStatusResponse, FlowProcessorStatusUpdateQuery,
-    FlowProcessorStatusUpdateResponse, FlowStatusContext, FlowTriggerResponse,
+    FlowProcessorStatusRequest, FlowProcessorStatusResponse, FlowTriggerResponse,
 };
 use common_types::permissions::Permission;
 use utoipa::OpenApi;
@@ -19,13 +18,7 @@ use super::AppState;
 #[derive(OpenApi)]
 #[openapi(
     paths(get_processor_status, set_processor_status, enqueue_entry_link, process_entry_link),
-    components(schemas(
-        FlowProcessorStatusResponse,
-        FlowProcessorStatusRequest,
-        FlowStatusContext,
-        FlowProcessorStatusUpdateResponse,
-        FlowTriggerResponse
-    )),
+    components(schemas(FlowProcessorStatusResponse, FlowProcessorStatusRequest, FlowTriggerResponse)),
     tags(
         (name = "Flow Processor", description = "Transaction flow processor controls and enqueue endpoints"),
     ),
@@ -58,10 +51,9 @@ pub async fn get_processor_status(
     path = "/flow_processor/status",
     tag = "Flow Processor",
     request_body = FlowProcessorStatusRequest,
-    params(FlowProcessorStatusUpdateQuery),
     responses(
-        (status = 200, description = "Requested processor status and entry link flow status changes applied", body = FlowProcessorStatusUpdateResponse),
-        (status = 400, description = "Invalid status, flow status context or limit value"),
+        (status = 200, description = "Processor status updated"),
+        (status = 400, description = "Invalid status value"),
         (status = 401, description = "Unauthorized - Invalid or missing admin API key"),
         (status = 500, description = "Internal server error"),
     ),
@@ -70,12 +62,10 @@ pub async fn get_processor_status(
 pub async fn set_processor_status(
     state: web::Data<AppState>,
     req: web::Json<FlowProcessorStatusRequest>,
-    query: web::Query<FlowProcessorStatusUpdateQuery>,
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
-        core::flow_processor::set_processor_status(state, req.into_inner(), query.into_inner())
-            .await
+        core::flow_processor::set_processor_status(state, req.status).await
     })
     .await
 }

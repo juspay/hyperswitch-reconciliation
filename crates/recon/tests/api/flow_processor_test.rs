@@ -4,12 +4,11 @@ use api_models::{
     entry::GetEntryResponse,
     entry_link::GetEntryLinkResponse,
     flow_config::{GetFlowConfigResponse, GetTransactionFlowResponse},
-    flow_processor::{
-        FlowProcessorStatusResponse, FlowProcessorStatusUpdateResponse, FlowTriggerResponse,
-    },
+    flow_processor::{FlowProcessorStatusResponse, FlowTriggerResponse},
+    recon_engine::{ProcessorStatusResponse, ProcessorStatusUpdateResponse},
     transaction::{DirectTransactionEntry, TransactionEntry, TransactionRequest},
 };
-use common_enums::{BalanceDirection, Currency, FlowProcessorStatus};
+use common_enums::{BalanceDirection, Currency, FlowProcessorStatus, ReconProcessorStatus};
 use common_types::{
     flow::{
         status::{DomainEntryLinkFlowStatus, EntryLinkFlowFailureReason},
@@ -802,7 +801,7 @@ async fn processor_status_flow_status_context_keeps_existing_flow_state() {
     let failed_link_id = graph.link_id(("s1", "b1")).await;
     process_link_failure(&client, &failed_link_id, NO_FLOW_CONFIG_FOUND).await;
 
-    let path = "/flow_processor/status";
+    let path = "/recon_engine/processor/status";
     let response = client
         .post(path)
         .json(&json!({ "flow_status_context": "no_flow_config_found" }))
@@ -829,13 +828,13 @@ async fn processor_status_flow_status_context_keeps_existing_flow_state() {
             .json(&body)
             .send()
             .await;
-        let result: FlowProcessorStatusUpdateResponse = client.expect_success(response).await;
+        let result: ProcessorStatusUpdateResponse = client.expect_success(response).await;
         assert_eq!(result.next_cursor, None, "{query} {body}");
     }
 
     let response = client.get(path).with_admin_key().send().await;
-    let status: FlowProcessorStatusResponse = client.expect_success(response).await;
-    assert_eq!(status.status, FlowProcessorStatus::Stopped);
+    let status: ProcessorStatusResponse = client.expect_success(response).await;
+    assert_eq!(status.status, ReconProcessorStatus::Stopped);
 
     assert_pending(&client, &pending_link_id).await;
     assert_failed_without_flow_config(&client, &failed_link_id).await;
