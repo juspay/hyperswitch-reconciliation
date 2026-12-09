@@ -12,6 +12,7 @@ use storage_impl::{
     account::AccountReadInterface,
     business_profile::{BusinessProfileReadInterface, BusinessProfileWriteInterface},
     entry::EntryReadInterface,
+    entry_link::EntryLinkReadInterface,
 };
 
 use crate::{
@@ -230,13 +231,18 @@ pub async fn get_linking_status(
         .map(|account| account.id)
         .collect::<Vec<_>>();
 
-    let count = state
+    let linking_pending_count = state
         .store
         .count_linking_pending_entries_by_account_ids(&account_ids)
         .await
         .change_context(BusinessProfileError::InternalServerError)?;
-    let pending_entries =
-        u64::try_from(count).change_context(BusinessProfileError::InternalServerError)?;
+    let flow_pending_count = state
+        .store
+        .count_flow_pending_entry_links_by_profile_id(&auth_context.profile_id)
+        .await
+        .change_context(BusinessProfileError::InternalServerError)?;
+    let pending_entries = u64::try_from(linking_pending_count + flow_pending_count)
+        .change_context(BusinessProfileError::InternalServerError)?;
 
     Ok(ApplicationResponse::json(LinkingStatusResponse {
         processor_status,

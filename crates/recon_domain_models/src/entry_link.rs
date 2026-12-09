@@ -1,8 +1,5 @@
 use common_enums::EntryLinkStatus;
-use common_types::flow::{
-    status::DomainEntryLinkFlowStatus, EntryLinkFlowData, EntryLinkFlowDataV1, FlowFailureData,
-    FlowFailureDataV1, FlowProcessingErrorType, FlowProcessingErrorTypeV1,
-};
+use common_types::flow::{status::DomainEntryLinkFlowStatus, EntryLinkFlowData};
 use diesel_models::entry_link::EntryLink as DieselEntryLink;
 use time::PrimitiveDateTime;
 
@@ -23,12 +20,6 @@ pub struct DomainEntryLink {
 
 impl From<DieselEntryLink> for DomainEntryLink {
     fn from(item: DieselEntryLink) -> Self {
-        let flow_data = item.flow_data.unwrap_or_else(default_flow_data);
-        let flow_status = item
-            .flow_status
-            .map(DomainEntryLinkFlowStatus::from)
-            .unwrap_or_else(|| DomainEntryLinkFlowStatus::from(&flow_data));
-
         Self {
             id: item.id,
             profile_id: item.profile_id,
@@ -39,18 +30,8 @@ impl From<DieselEntryLink> for DomainEntryLink {
             status: item.status,
             created_at: item.created_at,
             last_modified_at: item.last_modified_at,
-            flow_status,
-            flow_data,
+            flow_status: item.flow_status.into(),
+            flow_data: item.flow_data,
         }
     }
-}
-
-fn default_flow_data() -> EntryLinkFlowData {
-    EntryLinkFlowData::V1(EntryLinkFlowDataV1::Failed(FlowFailureData::V1(
-        FlowFailureDataV1 {
-            error_type: FlowProcessingErrorType::V1(FlowProcessingErrorTypeV1::InternalError {
-                message: "Entry link has no flow data".to_string(),
-            }),
-        },
-    )))
 }

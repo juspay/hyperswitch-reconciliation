@@ -70,8 +70,8 @@ Flows follow linking's two failure paths.
 - `flow_data` has the same shape as `linking_data`, with the error types `no_flow_config_found`, `max_flow_depth_exceeded`, and `internal_error` (which carries `message`). `max_flow_depth_exceeded` maps to the `failed_internal_error` status.
 
 ## Storage and Migration Gotchas
-<!-- AI-UPDATED: 2026-12-07 - Flow tables and entry-link flow columns -->
-- `entry_link.flow_status` and `flow_data` (migration `2026-12-03-120200`) are nullable, with no default and no backfill. Links created before that migration hold NULL. The queue skips them; `DomainEntryLink` maps them to `failed` / `internal_error`, so enqueue accepts them; walks still use them as edges.
+<!-- AI-UPDATED: 2026-12-09 - Flow tables and required entry-link flow columns -->
+- `entry_link.flow_status` and `flow_data` are NOT NULL. Migration `2026-12-03-120200` added them as nullable; migration `2026-12-09-120000` adds the constraint without writing any values, so it fails on a database where either column still holds NULL. New links start `pending` (`EntryLinkNew::new`). `EntryLinkUpdateInternal` keeps Option fields to mean "leave unchanged", not SQL NULL.
 - `flow_status` stores `pending`, `processed`, `failed_internal_error`, or `failed_no_flow_config_found` (`DieselEntryLinkFlowStatus`). `DomainEntryLinkFlowStatus` nests the failure reason, as linking's domain status does.
 - `idx_entry_link_flow_pending` on `entry_link (created_at, id) WHERE flow_status = 'pending'` serves the queue. `entry_link` already holds data, so the index has its own migration (`2026-12-07-120100`), which uses `CREATE INDEX CONCURRENTLY` and `run_in_transaction = false`. The new tables' indexes are in their create migrations.
 - `transaction_flow (anchor_transaction_id, flow_config_id)` serves the stored-path lookup, and `flow_config (profile_id)` serves config listing. The walks use existing indexes: `entry (logical_transaction_id, transaction_version)` and the `entry_link` per-entry indexes. Besides their primary keys, the flow tables have no unique constraints, and they have no foreign keys.

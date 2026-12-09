@@ -18,8 +18,8 @@ pub struct EntryLink {
     pub status: EntryLinkStatus,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
-    pub flow_status: Option<DieselEntryLinkFlowStatus>,
-    pub flow_data: Option<EntryLinkFlowData>,
+    pub flow_status: DieselEntryLinkFlowStatus,
+    pub flow_data: EntryLinkFlowData,
 }
 
 #[derive(Clone, Debug, Insertable)]
@@ -34,8 +34,8 @@ pub struct EntryLinkNew {
     pub status: EntryLinkStatus,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
-    pub flow_status: Option<DieselEntryLinkFlowStatus>,
-    pub flow_data: Option<EntryLinkFlowData>,
+    pub flow_status: DieselEntryLinkFlowStatus,
+    pub flow_data: EntryLinkFlowData,
 }
 
 impl EntryLinkNew {
@@ -60,8 +60,8 @@ impl EntryLinkNew {
             status,
             created_at: now,
             last_modified_at: now,
-            flow_status: Some((&flow_data).into()),
-            flow_data: Some(flow_data),
+            flow_status: (&flow_data).into(),
+            flow_data,
         }
     }
 }

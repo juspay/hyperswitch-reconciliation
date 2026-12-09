@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use api_models::{
+    business_profile::LinkingStatusResponse,
     entry::GetEntryResponse,
     entry_link::GetEntryLinkResponse,
     flow_config::{GetFlowConfigResponse, GetTransactionFlowResponse},
@@ -785,4 +786,47 @@ async fn enqueue_accepts_only_failed_links_of_the_callers_profile() {
     )
     .await;
     assert_processed(&client, &link_id).await;
+}
+
+async fn profile_pending_entries(client: &TestClient, token: &str, profile_id: &str) -> u64 {
+    let response = client
+        .get(&format!(
+            "/business_profiles/{profile_id}/linking_processor/status"
+        ))
+        .with_auth(token)
+        .send()
+        .await;
+    let status: LinkingStatusResponse = client.expect_success(response).await;
+    status.pending_entries
+}
+
+#[actix_web::test]
+async fn linking_status_counts_links_pending_flow_processing() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (merchant_id, profile_id, token) = client.bootstrap("Flow merchant", "Flow profile").await;
+    let setup = setup_flows(&client, &token, &merchant_id, &profile_id).await;
+    let edges = [("p1", "s1")];
+    let mut graph = FlowGraph::new(&client, &token, &setup, &edges);
+    graph.add(&["p1", "s1"]).await;
+    let link_id = graph.link_id(("p1", "s1")).await;
+    let with_pending_link = profile_pending_entries(&client, &token, &profile_id).await;
+
+    process_link_failure(&client, &link_id, NO_FLOW_CONFIG_FOUND).await;
+    let after_processing = profile_pending_entries(&client, &token, &profile_id).await;
+    assert_eq!(after_processing + 1, with_pending_link);
+
+    assert_eq!(enqueue_link(&client, &token, &link_id).await.status(), 200);
+    assert_eq!(
+        profile_pending_entries(&client, &token, &profile_id).await,
+        with_pending_link
+    );
+
+    let (_, other_profile_id, other_token) = client
+        .bootstrap("Other flow merchant", "Other flow profile")
+        .await;
+    assert_eq!(
+        profile_pending_entries(&client, &other_token, &other_profile_id).await,
+        0
+    );
 }
