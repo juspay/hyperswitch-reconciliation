@@ -1,10 +1,14 @@
-use api_models::flow_processor::{FlowProcessorStatusResponse, FlowTriggerResponse};
+use api_models::flow_processor::{
+    FlowProcessorStatusRequest, FlowProcessorStatusResponse, FlowProcessorStatusUpdateQuery,
+    FlowProcessorStatusUpdateResponse, FlowStatusContext, FlowTriggerResponse,
+};
 use common_enums::FlowProcessorStatus;
 use common_types::flow::{
     status::DomainEntryLinkFlowStatus, EntryLinkFlowData, EntryLinkFlowDataV1,
 };
 use common_utils::auth::AuthContext;
 use diesel_models::entry_link::EntryLinkUpdate;
+use error_stack::ResultExt;
 use recon_domain_models::entry_link::DomainEntryLink;
 use recon_env::logging;
 use tokio::sync::watch;
@@ -12,25 +16,68 @@ use tokio::sync::watch;
 use storage_impl::entry_link::{EntryLinkReadInterface, EntryLinkWriteInterface};
 
 use crate::{
-    domain::flow_processor::process_entry_link_core,
+    domain::flow_processor::{failed_flow_data, process_entry_link_core, FlowProcessingError},
     errors::{
         conversions::StorageErrorExt,
-        flow_processor::{FlowProcessorError, FlowProcessorResponse},
+        flow_processor::{FlowProcessorError, FlowProcessorResponse, FlowProcessorResult},
     },
     routes::AppState,
     types::ApplicationResponse,
 };
 
+const NULL_FLOW_UPDATE_LIMIT: u16 = 5000;
+
 pub async fn set_processor_status(
     state: AppState,
-    status: FlowProcessorStatus,
-) -> FlowProcessorResponse<()> {
-    state
-        .flow_processor_status
-        .send(status)
-        .map_err(|_| FlowProcessorError::InternalServerError)?;
+    request: FlowProcessorStatusRequest,
+    query: FlowProcessorStatusUpdateQuery,
+) -> FlowProcessorResponse<FlowProcessorStatusUpdateResponse> {
+    let next_cursor = match request.flow_status_context {
+        Some(context) => {
+            update_null_flow_status(&state, context, request.cursor, query.limit).await?
+        }
+        None => None,
+    };
 
-    Ok(ApplicationResponse::StatusOk)
+    if let Some(status) = request.status {
+        state
+            .flow_processor_status
+            .send(status)
+            .map_err(|_| FlowProcessorError::InternalServerError)?;
+    }
+
+    Ok(ApplicationResponse::json(
+        FlowProcessorStatusUpdateResponse { next_cursor },
+    ))
+}
+
+async fn update_null_flow_status(
+    state: &AppState,
+    context: FlowStatusContext,
+    cursor: Option<String>,
+    limit: Option<u16>,
+) -> FlowProcessorResult<Option<String>> {
+    let failure = match context {
+        FlowStatusContext::NoFlowConfigFound => FlowProcessingError::NoFlowConfigFound,
+    };
+
+    let entry_link_ids = state
+        .store
+        .update_null_entry_link_flow(
+            cursor,
+            failed_flow_data(failure),
+            limit
+                .unwrap_or(NULL_FLOW_UPDATE_LIMIT)
+                .clamp(1, NULL_FLOW_UPDATE_LIMIT),
+        )
+        .await
+        .change_context(FlowProcessorError::InternalServerError)?;
+    logging::info!(
+        "Set flow status on {} entry links for {context:?}",
+        entry_link_ids.len()
+    );
+
+    Ok(entry_link_ids.last().cloned())
 }
 
 pub async fn get_processor_status(

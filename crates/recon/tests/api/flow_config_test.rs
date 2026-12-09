@@ -606,6 +606,8 @@ fn flow_openapi_documents_routes_and_models() {
         "GetTransactionFlowResponse",
         "FlowProcessorStatusRequest",
         "FlowProcessorStatusResponse",
+        "FlowStatusContext",
+        "FlowProcessorStatusUpdateResponse",
         "FlowTriggerResponse",
         "GetEntryLinkResponse",
     ] {
