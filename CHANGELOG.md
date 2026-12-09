@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.08.0
+
+### Bug Fixes
+
+- **deps:** Address dependency security advisories ([#72](https://github.com/juspay/hyperswitch-reconciliation/pull/72)) ([`79e49c1`](https://github.com/juspay/hyperswitch-reconciliation/commit/79e49c1b1092eb6fad34b4a86a741711ec8e72dc))
+
+**Full Changelog:** [`2026.12.07.1...2026.12.08.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.07.1...2026.12.08.0)
+
+- - -
+
 ## 2026.12.07.1
 
 ### Miscellaneous Tasks
