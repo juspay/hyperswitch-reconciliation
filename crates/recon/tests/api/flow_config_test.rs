@@ -396,26 +396,62 @@ async fn create_rejects_an_invalid_adjacency(#[case] invalid: InvalidAdjacency) 
         .is_empty());
 }
 
+#[derive(Debug, Clone, Copy)]
+enum FlowRule {
+    Payment,
+    Settlement,
+    Bank,
+}
+
+impl FlowRule {
+    fn id(self, setup: &FlowSetup) -> &str {
+        match self {
+            Self::Payment => &setup.payment_rule_id,
+            Self::Settlement => &setup.settlement_rule_id,
+            Self::Bank => &setup.bank_rule_id,
+        }
+    }
+}
+
 #[rstest]
-#[case::without_filter(None, &["Active flow", "Inactive flow"])]
-#[case::active(Some(true), &["Active flow"])]
-#[case::inactive(Some(false), &["Inactive flow"])]
+#[case::without_filters(None, None, &["Active flow", "Inactive flow", "Settlement flow"])]
+#[case::active(Some(true), None, &["Active flow", "Settlement flow"])]
+#[case::inactive(Some(false), None, &["Inactive flow"])]
+#[case::payment_anchor(None, Some(FlowRule::Payment), &["Active flow", "Inactive flow"])]
+#[case::settlement_anchor(None, Some(FlowRule::Settlement), &["Settlement flow"])]
+#[case::rule_listed_only_in_the_adjacency(None, Some(FlowRule::Bank), &[])]
+#[case::active_with_payment_anchor(Some(true), Some(FlowRule::Payment), &["Active flow"])]
 #[actix_web::test]
-async fn list_filters_by_is_active(
+async fn list_filters_by_activity_and_anchor_rule(
     #[case] is_active: Option<bool>,
+    #[case] anchor: Option<FlowRule>,
     #[case] expected_names: &[&str],
 ) {
     let app = TestApp::new().await;
     let client = app.api_client();
     let (merchant_id, profile_id, token) = client.bootstrap("Flow merchant", "Flow profile").await;
     let setup = setup_flows(&client, &token, &merchant_id, &profile_id).await;
-    for name in ["Active flow", "Inactive flow"] {
+    let settlement_flow_request = flow_config_request(
+        &setup.settlement_rule_id,
+        &[
+            (
+                &setup.settlement_rule_id,
+                &[&setup.settlement_link_config_id],
+            ),
+            (&setup.bank_rule_id, &[&setup.bank_link_config_id]),
+        ],
+    );
+    for (name, request, active) in [
+        ("Active flow", setup.payment_flow_request(), true),
+        ("Inactive flow", setup.payment_flow_request(), false),
+        ("Settlement flow", settlement_flow_request, true),
+    ] {
         let request = FlowConfigCreateRequest {
             name: name.to_owned(),
-            ..setup.payment_flow_request()
+            ..request
         };
         let created = create_flow_config(&client, &token, &request).await;
-        if name == "Inactive flow" {
+        if !active {
             update_flow_config(
                 &client,
                 &token,
@@ -425,10 +461,14 @@ async fn list_filters_by_is_active(
             .await;
         }
     }
-    let path = match is_active {
-        Some(is_active) => format!("/flow_configs?is_active={is_active}"),
-        None => "/flow_configs".to_owned(),
-    };
+    let mut filters = Vec::new();
+    if let Some(is_active) = is_active {
+        filters.push(format!("is_active={is_active}"));
+    }
+    if let Some(anchor) = anchor {
+        filters.push(format!("rule_id={}", anchor.id(&setup)));
+    }
+    let path = format!("/flow_configs?{}", filters.join("&"));
 
     let configs = list_flow_configs(&client, &token, &path).await;
 
@@ -551,6 +591,13 @@ fn flow_openapi_documents_routes_and_models() {
             "{method} {path}"
         );
     }
+    let list_parameters: Vec<&str> = document["paths"]["/flow_configs"]["get"]["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|parameter| parameter["name"].as_str())
+        .collect();
+    assert_eq!(list_parameters, ["is_active", "rule_id"]);
     for schema in [
         "FlowConfigCreateRequest",
         "FlowConfigUpdateRequest",

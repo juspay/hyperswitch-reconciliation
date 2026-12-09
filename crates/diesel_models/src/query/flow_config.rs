@@ -28,6 +28,10 @@ impl FlowConfig {
             query = query.filter(dsl::is_active.eq(is_active));
         }
 
+        if let Some(rule_id) = filters.rule_id {
+            query = query.filter(dsl::anchor_rule_id.eq(rule_id));
+        }
+
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
         generics::db_metrics::track_database_call::<flow_config::table, _, _>(

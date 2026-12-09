@@ -18,7 +18,7 @@ A transaction flow is a chain of logical transactions joined by entry links, sta
 
 ## Config API and Validation
 <!-- AI-UPDATED: 2026-12-07 - Flow config CRUD -->
-- `POST /flow_configs` and `PUT /flow_configs/{flow_config_id}` require `ProfileReconRuleWrite`; `GET /flow_configs` and `GET /flow_configs/{flow_config_id}` require `ProfileReconRuleRead`, the same permissions as link configs. The list is ordered by `(created_at, id)`; its optional `is_active` query filter is literal, and omitting it lists every config.
+- `POST /flow_configs` and `PUT /flow_configs/{flow_config_id}` require `ProfileReconRuleWrite`; `GET /flow_configs` and `GET /flow_configs/{flow_config_id}` require `ProfileReconRuleRead`, the same permissions as link configs. The list is ordered by `(created_at, id)`. Its optional query filters are literal: `is_active`, and `rule_id`, which matches the anchor rule only, not the other rules in the adjacency. Omitting a filter doesn't restrict the list.
 - **The graph is fixed at creation.** The update request has only `name`, `description`, and `is_active`. Serde ignores unknown fields, so a PUT carrying `anchor_rule_id` or `adjacency` changes nothing and returns 200. Create a new config instead. The PUT writes details and `is_active` separately, so it is not atomic.
 - `FlowConfigValidator::validate_with_db` loads the profile's link configs once. Creation requires:
   - `anchor_rule_id` has an `adjacency` entry, no rule has two entries, and no entry lists zero link configs;
