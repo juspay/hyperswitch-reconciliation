@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.09.1
+
+### Bug Fixes
+
+- **transaction-flow:** Make entry link flow fields non null ([#75](https://github.com/juspay/hyperswitch-reconciliation/pull/75)) ([`360b4f6`](https://github.com/juspay/hyperswitch-reconciliation/commit/360b4f6418aca22c76353dae3bf9f6b0d463a4eb))
+
+**Full Changelog:** [`2026.12.09.0...2026.12.09.1`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.09.0...2026.12.09.1)
+
+- - -
+
 ## 2026.12.09.0
 
 ### Features
