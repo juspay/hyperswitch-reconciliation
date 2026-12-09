@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use api_models::flow_config::{
-    FlowConfigCreateRequest, GetFlowConfigResponse, RuleAdjacency as ApiRuleAdjacency,
+    FlowConfigCreateRequest, GetFlowConfigResponse, GetTransactionFlowResponse,
+    RuleAdjacency as ApiRuleAdjacency,
 };
-use common_types::flow::{FlowConfigData, FlowConfigDataV1, RuleAdjacency};
+use common_types::flow::{FlowConfigData, FlowConfigDataV1, FlowPayload, RuleAdjacency};
 use diesel_models::{
     flow_config::FlowConfig,
     link_config::{LinkConfig, LinkConfigListFilter},
+    transaction_flow::TransactionFlow,
 };
 use error_stack::{Report, ResultExt};
 use storage_impl::link_config::LinkConfigReadInterface;
@@ -60,6 +62,30 @@ impl FlowConfigExt for FlowConfig {
             anchor_rule_id: self.anchor_rule_id,
             adjacency,
             is_active: self.is_active,
+            created_at: self.created_at,
+            last_modified_at: self.last_modified_at,
+        }
+    }
+}
+
+pub trait TransactionFlowExt {
+    fn to_api_response(self) -> GetTransactionFlowResponse;
+}
+
+impl TransactionFlowExt for TransactionFlow {
+    fn to_api_response(self) -> GetTransactionFlowResponse {
+        let FlowPayload::V1(payload) = self.payload;
+
+        GetTransactionFlowResponse {
+            transaction_flow_id: self.id,
+            profile_id: self.profile_id,
+            flow_config_id: self.flow_config_id,
+            anchor_transaction_id: self.anchor_transaction_id,
+            transaction_ids: payload
+                .nodes
+                .into_iter()
+                .map(|node| node.logical_transaction_id)
+                .collect(),
             created_at: self.created_at,
             last_modified_at: self.last_modified_at,
         }

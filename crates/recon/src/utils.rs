@@ -3,6 +3,7 @@ pub mod api_key;
 pub mod audit_trail;
 pub mod business_profile;
 pub mod entry;
+pub mod entry_link;
 pub mod exception_management;
 pub mod flow_config;
 pub mod ingestion;
