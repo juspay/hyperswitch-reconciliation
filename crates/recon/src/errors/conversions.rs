@@ -3,7 +3,8 @@ use error_stack::Report;
 
 use super::{
     account::AccountError, business_profile::BusinessProfileError, entry::EntryError,
-    flow_config::FlowConfigError, ingestion::IngestionError, link_config::LinkConfigError,
+    entry_link::EntryLinkError, flow_config::FlowConfigError, flow_processor::FlowProcessorError,
+    ingestion::IngestionError, link_config::LinkConfigError,
     linking_processor::LinkingProcessorError, merchant_account::MerchantAccountError,
     metadata_schema::MetadataSchemaError, recon_engine::ReconEngineError,
     recon_rule::ReconRuleError, reporting::ReportError, staging_entry::StagingEntryError,
@@ -445,6 +446,28 @@ impl<T> StorageErrorExt<T, ApiKeyError> for Result<T, Report<DatabaseError>> {
     }
 }
 
+impl<T> StorageErrorExt<T, FlowProcessorError> for Result<T, Report<DatabaseError>> {
+    fn to_not_found_response(
+        self,
+        context: impl FnOnce() -> FlowProcessorError,
+    ) -> Result<T, Report<FlowProcessorError>> {
+        self.map_err(|error| match error.current_context() {
+            DatabaseError::NotFound => error.change_context(context()),
+            _ => error.change_context(FlowProcessorError::InternalServerError),
+        })
+    }
+
+    fn to_duplicate_response(
+        self,
+        context: impl FnOnce() -> FlowProcessorError,
+    ) -> Result<T, Report<FlowProcessorError>> {
+        self.map_err(|error| match error.current_context() {
+            DatabaseError::UniqueViolation => error.change_context(context()),
+            _ => error.change_context(FlowProcessorError::InternalServerError),
+        })
+    }
+}
+
 impl<T> StorageErrorExt<T, FlowConfigError> for Result<T, Report<DatabaseError>> {
     fn to_not_found_response(
         self,
@@ -463,6 +486,28 @@ impl<T> StorageErrorExt<T, FlowConfigError> for Result<T, Report<DatabaseError>>
         self.map_err(|error| match error.current_context() {
             DatabaseError::UniqueViolation => error.change_context(context()),
             _ => error.change_context(FlowConfigError::InternalServerError),
+        })
+    }
+}
+
+impl<T> StorageErrorExt<T, EntryLinkError> for Result<T, Report<DatabaseError>> {
+    fn to_not_found_response(
+        self,
+        context: impl FnOnce() -> EntryLinkError,
+    ) -> Result<T, Report<EntryLinkError>> {
+        self.map_err(|error| match error.current_context() {
+            DatabaseError::NotFound => error.change_context(context()),
+            _ => error.change_context(EntryLinkError::InternalServerError),
+        })
+    }
+
+    fn to_duplicate_response(
+        self,
+        context: impl FnOnce() -> EntryLinkError,
+    ) -> Result<T, Report<EntryLinkError>> {
+        self.map_err(|error| match error.current_context() {
+            DatabaseError::UniqueViolation => error.change_context(context()),
+            _ => error.change_context(EntryLinkError::InternalServerError),
         })
     }
 }
