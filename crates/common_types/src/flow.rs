@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use common_enums::DieselEntryLinkFlowStatus;
 use diesel::{deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb};
 use serde::{Deserialize, Serialize};
@@ -27,9 +29,46 @@ pub struct RuleAdjacency {
     pub link_config_ids: Vec<String>,
 }
 
+impl FlowConfigData {
+    pub fn contains_link_config(&self, link_config_id: &str) -> bool {
+        match self {
+            Self::V1(config_data) => config_data
+                .adjacency
+                .iter()
+                .flat_map(|rule_adjacency| &rule_adjacency.link_config_ids)
+                .any(|listed_link_config_id| listed_link_config_id == link_config_id),
+        }
+    }
+
+    pub fn link_config_ids(&self) -> Vec<String> {
+        match self {
+            Self::V1(config_data) => config_data
+                .adjacency
+                .iter()
+                .flat_map(|rule_adjacency| &rule_adjacency.link_config_ids)
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    pub fn link_config_ids_under_rule(&self, rule_id: &str) -> &[String] {
+        match self {
+            Self::V1(config_data) => config_data
+                .adjacency
+                .iter()
+                .find(|rule_adjacency| rule_adjacency.rule_id == rule_id)
+                .map(|rule_adjacency| rule_adjacency.link_config_ids.as_slice())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, IntoParams, ToSchema)]
 pub struct ListFlowConfigsFilters {
     pub is_active: Option<bool>,
+    pub rule_id: Option<String>,
 }
 
 #[derive(

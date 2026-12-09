@@ -39,7 +39,7 @@ impl TransactionFlowNew {
         let now = date_time::now();
 
         Self {
-            id: generate_id_with_default_len("trx_flow"),
+            id: generate_id_with_default_len("txn_flow"),
             profile_id,
             flow_config_id,
             anchor_transaction_id,

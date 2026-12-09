@@ -1405,4 +1405,5 @@ pub enum HealthComponent {
     UserClient,
     ReconProcessor,
     LinkingProcessor,
+    FlowProcessor,
 }
