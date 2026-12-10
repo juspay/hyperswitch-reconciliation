@@ -200,9 +200,8 @@ impl EntryLink {
         })
     }
 
-    pub async fn update_flow_by_status(
+    pub async fn update_null_flow(
         conn: &impl WriteConnection,
-        flow_status: DieselEntryLinkFlowStatus,
         cursor: Option<String>,
         entry_link_update: EntryLinkUpdateInternal,
         limit: u16,
@@ -210,7 +209,7 @@ impl EntryLink {
         let id_query = entry_link::table
             .select(entry_link::id)
             .filter(entry_link::id.gt(cursor.unwrap_or_default()))
-            .filter(entry_link::flow_status.eq(flow_status))
+            .filter(entry_link::flow_status.is_null())
             .order(entry_link::id.asc())
             .limit(i64::from(limit));
 
@@ -223,9 +222,7 @@ impl EntryLink {
             )
             .await
             .change_context(DatabaseError::Others)
-            .attach_with(|| {
-                format!("Error while listing entry links with flow status {flow_status}")
-            })?;
+            .attach("Error while listing entry links without a flow status")?;
 
         if entry_link_ids.is_empty() {
             return Ok(entry_link_ids);
@@ -235,7 +232,7 @@ impl EntryLink {
             .filter(
                 entry_link::id
                     .eq_any(entry_link_ids.clone())
-                    .and(entry_link::flow_status.eq(flow_status)),
+                    .and(entry_link::flow_status.is_null()),
             )
             .set(entry_link_update);
 
@@ -247,9 +244,7 @@ impl EntryLink {
         )
         .await
         .change_context(DatabaseError::Others)
-        .attach_with(|| {
-            format!("Error while updating entry links with flow status {flow_status}")
-        })?;
+        .attach("Error while updating entry links without a flow status")?;
 
         Ok(entry_link_ids)
     }

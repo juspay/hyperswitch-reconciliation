@@ -9,7 +9,7 @@ use recon_env::logging;
 use tokio::sync::watch;
 
 use crate::{
-    core::flow_processor::update_flow_status,
+    core::flow_processor::update_null_flow_status,
     domain::recon_engine::process_staging_entry_core_v2,
     errors::{conversions::StorageErrorExt, recon_engine::ReconEngineResponse, ReconEngineError},
     routes::AppState,
@@ -76,7 +76,7 @@ pub async fn set_processor_status(
     query: ProcessorStatusUpdateQuery,
 ) -> ReconEngineResponse<ProcessorStatusUpdateResponse> {
     let next_cursor = match request.flow_status_context {
-        Some(context) => update_flow_status(&state, context, request.cursor, query.limit)
+        Some(context) => update_null_flow_status(&state, context, request.cursor, query.limit)
             .await
             .change_context(ReconEngineError::InternalServerError)?,
         None => None,

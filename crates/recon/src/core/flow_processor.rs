@@ -2,7 +2,7 @@ use api_models::{
     flow_processor::{FlowProcessorStatusResponse, FlowTriggerResponse},
     recon_engine::FlowStatusContext,
 };
-use common_enums::{DieselEntryLinkFlowStatus, FlowProcessorStatus};
+use common_enums::FlowProcessorStatus;
 use common_types::flow::{
     status::DomainEntryLinkFlowStatus, EntryLinkFlowData, EntryLinkFlowDataV1,
 };
@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use storage_impl::entry_link::{EntryLinkReadInterface, EntryLinkWriteInterface};
 
 use crate::{
-    domain::flow_processor::process_entry_link_core,
+    domain::flow_processor::{failed_flow_data, process_entry_link_core, FlowProcessingError},
     errors::{
         conversions::StorageErrorExt,
         flow_processor::{FlowProcessorError, FlowProcessorResponse, FlowProcessorResult},
@@ -108,30 +108,26 @@ pub async fn process_entry_link(
     Ok(ApplicationResponse::json(response))
 }
 
-const FLOW_STATUS_UPDATE_LIMIT: u16 = 5000;
+const NULL_FLOW_UPDATE_LIMIT: u16 = 5000;
 
-pub async fn update_flow_status(
+pub async fn update_null_flow_status(
     state: &AppState,
     context: FlowStatusContext,
     cursor: Option<String>,
     limit: Option<u16>,
 ) -> FlowProcessorResult<Option<String>> {
-    let (current_status, flow_data) = match context {
-        FlowStatusContext::Pending => (
-            DieselEntryLinkFlowStatus::FailedNoFlowConfigFound,
-            EntryLinkFlowData::V1(EntryLinkFlowDataV1::Pending),
-        ),
+    let failure = match context {
+        FlowStatusContext::NoFlowConfigFound => FlowProcessingError::NoFlowConfigFound,
     };
 
     let entry_link_ids = state
         .store
-        .update_entry_link_flow_by_status(
-            current_status,
+        .update_null_entry_link_flow(
             cursor,
-            flow_data,
+            failed_flow_data(failure),
             limit
-                .unwrap_or(FLOW_STATUS_UPDATE_LIMIT)
-                .clamp(1, FLOW_STATUS_UPDATE_LIMIT),
+                .unwrap_or(NULL_FLOW_UPDATE_LIMIT)
+                .clamp(1, NULL_FLOW_UPDATE_LIMIT),
         )
         .await
         .change_context(FlowProcessorError::InternalServerError)?;

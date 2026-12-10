@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use common_enums::DieselEntryLinkFlowStatus;
 use common_types::flow::EntryLinkFlowData;
 use diesel_models::{
     entry::Entry,
@@ -48,9 +47,8 @@ pub trait EntryLinkWriteInterface {
         update: EntryLinkUpdate,
     ) -> StorageResult<EntryLink>;
 
-    async fn update_entry_link_flow_by_status(
+    async fn update_null_entry_link_flow(
         &self,
-        flow_status: DieselEntryLinkFlowStatus,
         cursor: Option<String>,
         flow_data: EntryLinkFlowData,
         limit: u16,
@@ -117,17 +115,15 @@ impl EntryLinkWriteInterface for Store {
         EntryLink::update_by_id(&conn, entry_link_id, update.into()).await
     }
 
-    async fn update_entry_link_flow_by_status(
+    async fn update_null_entry_link_flow(
         &self,
-        flow_status: DieselEntryLinkFlowStatus,
         cursor: Option<String>,
         flow_data: EntryLinkFlowData,
         limit: u16,
     ) -> StorageResult<Vec<String>> {
         let conn = self.write_conn().await?;
-        EntryLink::update_flow_by_status(
+        EntryLink::update_null_flow(
             &conn,
-            flow_status,
             cursor,
             EntryLinkUpdate::FlowUpdate { data: flow_data }.into(),
             limit,
