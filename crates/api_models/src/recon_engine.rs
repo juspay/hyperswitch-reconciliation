@@ -37,5 +37,5 @@ pub struct ProcessorStatusUpdateQuery {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FlowStatusContext {
-    NoFlowConfigFound,
+    Pending,
 }

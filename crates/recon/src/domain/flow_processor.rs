@@ -90,26 +90,22 @@ pub async fn process_flow_error_context(
         error
     );
 
+    let flow_data = EntryLinkFlowData::V1(EntryLinkFlowDataV1::Failed(FlowFailureData::V1(
+        FlowFailureDataV1 {
+            error_type: error.current_context().clone().into(),
+        },
+    )));
+
     state
         .store
         .update_entry_link_by_id(
             &entry_link.id,
-            EntryLinkUpdate::FlowUpdate {
-                data: failed_flow_data(error.current_context().clone()),
-            },
+            EntryLinkUpdate::FlowUpdate { data: flow_data },
         )
         .await
         .change_context(FlowProcessorError::InternalServerError)?;
 
     Ok(error.to_string())
-}
-
-pub fn failed_flow_data(error: FlowProcessingError) -> EntryLinkFlowData {
-    EntryLinkFlowData::V1(EntryLinkFlowDataV1::Failed(FlowFailureData::V1(
-        FlowFailureDataV1 {
-            error_type: error.into(),
-        },
-    )))
 }
 
 #[derive(Debug, Default)]

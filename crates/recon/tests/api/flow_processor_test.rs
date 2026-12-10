@@ -805,22 +805,30 @@ async fn processor_status_flow_status_context_keeps_existing_flow_state() {
     let path = "/recon_engine/processor/status";
     let response = client
         .post(path)
-        .json(&json!({ "flow_status_context": "no_flow_config_found" }))
+        .json(&json!({ "flow_status_context": "pending" }))
         .send()
         .await;
     assert_eq!(response.status(), 401);
 
+    let cursor_after_every_link = "zzzzzzzz";
     for (query, body) in [
         ("", json!({})),
         ("", json!({ "status": "stopped" })),
-        ("", json!({ "flow_status_context": "no_flow_config_found" })),
+        (
+            "",
+            json!({ "flow_status_context": "pending", "cursor": cursor_after_every_link }),
+        ),
         (
             "?limit=10",
-            json!({ "flow_status_context": "no_flow_config_found", "cursor": "elink_" }),
+            json!({ "flow_status_context": "pending", "cursor": cursor_after_every_link }),
         ),
         (
             "?limit=10000",
-            json!({ "status": "stopped", "flow_status_context": "no_flow_config_found" }),
+            json!({
+                "status": "stopped",
+                "flow_status_context": "pending",
+                "cursor": cursor_after_every_link,
+            }),
         ),
     ] {
         let response = client
