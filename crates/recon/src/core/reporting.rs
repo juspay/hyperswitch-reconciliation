@@ -1,5 +1,5 @@
 use api_models::reporting::{
-    ExceptionReportFilters, TransactionFlowReportFilters, TransactionReportFilters,
+    ExceptionReportFilters, TransactionFlowReportRequest, TransactionReportFilters,
 };
 use common_utils::{auth::AuthContext, date_time};
 use diesel_models::link_config::LinkConfigListFilter;
@@ -155,9 +155,9 @@ pub async fn generate_exception_report(
 pub async fn generate_transaction_flow_report(
     state: AppState,
     auth: AuthContext,
-    filters: TransactionFlowReportFilters,
+    request: TransactionFlowReportRequest,
 ) -> ReportResponse<()> {
-    filters
+    request
         .validate()
         .map_err(|_| ReportError::TimeRangeValidationError)?;
 
@@ -165,11 +165,11 @@ pub async fn generate_transaction_flow_report(
         .store
         .find_flow_config_by_profile_id_and_flow_config_id(
             &auth.profile_id,
-            &filters.flow_config_id,
+            &request.flow_config_id,
         )
         .await
         .to_not_found_response(|| ReportError::FlowConfigNotFound {
-            flow_config_id: filters.flow_config_id.clone(),
+            flow_config_id: request.flow_config_id.clone(),
         })?;
     if !flow_config.is_active {
         return Err(Report::new(ReportError::FlowConfigInactive {
@@ -192,7 +192,7 @@ pub async fn generate_transaction_flow_report(
             )
         })
         .collect();
-    
+
     let max_legs = longest_rule_chain(
         &flow_config.anchor_rule_id,
         &flow_config.config_data,
@@ -213,7 +213,7 @@ pub async fn generate_transaction_flow_report(
         .await
         .change_context(ReportError::InternalServerError)?
         .email;
-    let emails: HashSet<String> = filters
+    let emails: HashSet<String> = request
         .emails
         .into_iter()
         .chain(vec![primary_email])
@@ -224,8 +224,8 @@ pub async fn generate_transaction_flow_report(
         link_config_ids: flow_config.config_data.link_config_ids(),
         flow_config_id: flow_config.id,
         max_legs,
-        start_time: filters.time_range.start_time,
-        end_time: filters.time_range.end_time.unwrap_or_else(date_time::now),
+        start_time: request.time_range.start_time,
+        end_time: request.time_range.end_time.unwrap_or_else(date_time::now),
         emails: emails.into_iter().collect(),
     };
     let payload_bytes =

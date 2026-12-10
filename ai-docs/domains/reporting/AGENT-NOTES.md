@@ -2,9 +2,10 @@
 
 ## How It Works
 <!-- AI-UPDATED: 2026-11-02 - Transaction-flow report flow and validation -->
-`POST /report/transactions`, `POST /report/exceptions`, and `POST /report/transaction_flows` (`routes/reporting.rs`) deserialize separate filter bodies and call the corresponding `core::reporting::generate_*_report` function. Each core function independently:
+<!-- AI-UPDATED: 2026-12-10 - Transaction-flow reports take a flow config instead of a rule -->
+`POST /report/transactions`, `POST /report/exceptions`, and `POST /report/transaction_flows` (`routes/reporting.rs`) deserialize separate request bodies and call the corresponding `core::reporting::generate_*_report` function. Each core function independently:
 1. Validates the time range before any DB/user/FaaS calls; invalid ranges return 400.
-2. Looks up `rule_id` scoped to the caller's profile (`ReconRuleInterface::find_recon_rule_by_profile_id_and_rule_id`) - 404s if it doesn't exist or belongs to a different profile.
+2. Transaction/exception reports look up `rule_id` scoped to the caller's profile (`ReconRuleInterface::find_recon_rule_by_profile_id_and_rule_id`) - 404s if it doesn't exist or belongs to a different profile. Transaction-flow reports instead look up `flow_config_id` scoped to the profile (`FlowConfigReadInterface::find_flow_config_by_profile_id_and_flow_config_id`) - 404 (`FlowConfigNotFound`) if missing, 400 (`FlowConfigInactive`) if inactive. The report's rule is the flow config's `anchor_rule_id`; recon also loads the profile's link configs to compute `max_legs` (`utils::flow_config::longest_rule_chain`).
 3. For transaction/exception reports only, computes the aging cutoff as of now (`rule.aging_config.missing_before(date_time::now())`). Transaction-flow reports do not compute or send an aging cutoff.
 4. Resolves the caller's own email (`UserInterface::get_user_by_id`) and merges it with the request's `emails` using a `HashSet` to deduplicate recipients.
 5. Builds the corresponding Lambda payload (`domain/reporting.rs`) and invokes the configured function (`ReportConfig::function_name`, `config.rs`) via `state.faas.invoke_event`.
@@ -17,15 +18,20 @@ HTTP 200 means the asynchronous invocation was accepted, not that report generat
 <!-- AI-UPDATED: 2026-09-09 - Report permissions changed Write -> Read -->
 <!-- AI-UPDATED: 2026-11-02 - Extend report contracts and permissions to transaction flows -->
 - Report logic lives entirely in the `recon` crate (`api_models::reporting`, `core/reporting.rs`, `domain/reporting.rs`, `errors/reporting.rs`, `routes/reporting.rs`) - `external_services::faas` stays a generic transport with no report-specific knowledge
-- The three `generate_*_report` functions are plain functions, not a trait - each owns its rule lookup, email resolution, payload construction, and Lambda invoke; aging computation applies only to transaction/exception reports
+- The three `generate_*_report` functions are plain functions, not a trait - each owns its rule or flow config lookup, email resolution, payload construction, and Lambda invoke; aging computation applies only to transaction/exception reports
 - `domain/reporting.rs` holds the three Lambda payload structs (plain data, no logic, no I/O) - all DB/user-client/FaaS calls stay in `core/reporting.rs`
-- `TransactionReportFilters`/`ExceptionReportFilters`/`TransactionFlowReportFilters` and their Lambda payload counterparts are separate types per report kind - the transaction-flow payload has only `profile_id`, `rule_id`, `start_time`, `end_time`, and `emails`
+<!-- AI-UPDATED: 2026-12-10 - Transaction-flow request renamed and payload extended -->
+- `TransactionReportFilters`/`ExceptionReportFilters`/`TransactionFlowReportRequest` and their Lambda payload counterparts are separate types per report kind. The transaction-flow one is a request, not filters, because it names a flow config rather than filtering by rule
+- The transaction-flow payload carries `profile_id`, `rule_id` (the flow config's anchor rule), `flow_config_id`, `max_legs`, `link_config_ids`, `start_time`, `end_time`, and `emails`. Recon resolves and validates the flow config so the Lambda only has to run the report query
 - Reports are gated by the existing `ProfileReconTransactionRead`/`ProfileReconExceptionRead` permissions rather than a new `ReconReport` permission - a brand new permission would need to be registered and granted to roles in the separate user-authorization system before it could work in production, so reusing an already-granted permission avoids that dependency entirely. `Read` (not `Write`) because triggering a report mutates nothing in recon - it reads existing rows and mails them out; the `POST` is only there to carry a filter body
 - Transaction-flow reports use JWT auth with `ProfileReconTransactionRead`, the same permission as transaction reports
 
 ## Common Gotchas
 <!-- AI-UPDATED: 2026-11-02 - Transaction-flow request/config contract and aging clarification -->
-- `rule_id` is required in all three filter types; one request maps to exactly one rule within the authenticated profile (no fan-out across a profile's rules)
+<!-- AI-UPDATED: 2026-12-10 - Transaction-flow request takes flow_config_id -->
+- `rule_id` is required in the transaction and exception filters; one request maps to exactly one rule within the authenticated profile (no fan-out across a profile's rules)
+- The transaction-flow request takes `flow_config_id`, not `rule_id`. The control center still sends `rule_id` alongside it; serde ignores the unknown field, and the rule always comes from the flow config's anchor rule
+- `max_legs` counts rules on the longest chain from the anchor rule. Link config IDs in the adjacency that no longer exist in the profile add no leg instead of failing the request
 - The transaction-flow URL is `/report/transaction_flows` (plural, snake_case); its request uses top-level `start_time`/`end_time` because `TimeRange` is flattened, not a nested `time_range` object
 - The caller's own email is always added to the outbound Lambda payload's `emails`, even if the request sent none - the request field is optional, the payload's is never empty
 - `aging_less_than` is an outbound transaction/exception payload field, not a request filter - `AgingConfig::missing_before(now)` computes it, and it can be `None` for a rule with no aging config; transaction-flow payloads omit the field entirely

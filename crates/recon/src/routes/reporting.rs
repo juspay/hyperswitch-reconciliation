@@ -1,6 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::reporting::{
-    ExceptionReportFilters, TransactionFlowReportFilters, TransactionReportFilters,
+    ExceptionReportFilters, TransactionFlowReportRequest, TransactionReportFilters,
 };
 use common_types::permissions::Permission;
 use utoipa::OpenApi;
@@ -23,7 +23,7 @@ use crate::{
         schemas(
             TransactionReportFilters,
             ExceptionReportFilters,
-            TransactionFlowReportFilters,
+            TransactionFlowReportRequest,
         )
     ),
 )]
@@ -96,19 +96,19 @@ pub async fn trigger_exception_report(
     post,
     path = "/report/transaction_flows",
     tag = "Reports",
-    request_body = TransactionFlowReportFilters,
+    request_body = TransactionFlowReportRequest,
     responses(
         (status = 200, description = "Transaction flow report triggered"),
-        (status = 400, description = "Invalid time range"),
+        (status = 400, description = "Invalid time range or inactive flow config"),
         (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Recon rule not found"),
+        (status = 404, description = "Flow config not found"),
         (status = 500, description = "Internal server error"),
     ),
     security(("Bearer" = []))
 )]
 pub async fn trigger_transaction_flow_report(
     state: web::Data<AppState>,
-    req: web::Json<TransactionFlowReportFilters>,
+    req: web::Json<TransactionFlowReportRequest>,
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(

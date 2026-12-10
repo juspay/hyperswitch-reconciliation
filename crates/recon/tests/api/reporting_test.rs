@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use api_models::recon_rule::aging_config::AgingConfigApiRequest;
 use api_models::reporting::{
-    ExceptionReportFilters, TransactionFlowReportFilters, TransactionReportFilters,
+    ExceptionReportFilters, TransactionFlowReportRequest, TransactionReportFilters,
 };
 use common_enums::BalanceDirection;
 use common_types::date_time::TimeRange;
@@ -151,7 +151,7 @@ async fn test_trigger_transaction_flow_report(#[case] is_active: bool, #[case] s
     let response = client
         .post("/report/transaction_flows")
         .with_auth(&token)
-        .json(&TransactionFlowReportFilters {
+        .json(&TransactionFlowReportRequest {
             time_range: time_range(),
             flow_config_id: flow_config.flow_config_id,
             emails: HashSet::new(),
@@ -172,7 +172,7 @@ async fn test_trigger_transaction_flow_report_flow_config_not_found() {
     let response = client
         .post("/report/transaction_flows")
         .with_auth(&token)
-        .json(&TransactionFlowReportFilters {
+        .json(&TransactionFlowReportRequest {
             time_range: time_range(),
             flow_config_id: "flow_cfg_does_not_exist".to_string(),
             emails: HashSet::new(),
