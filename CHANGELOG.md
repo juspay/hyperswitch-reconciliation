@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.10.0
+
+### Features
+
+- **flow-processor:** Separate profile processor status from linking ([#76](https://github.com/juspay/hyperswitch-reconciliation/pull/76)) ([`3296ea3`](https://github.com/juspay/hyperswitch-reconciliation/commit/3296ea3970e4ac551b8f50db8c2e3d583bd0c26a))
+
+**Full Changelog:** [`2026.12.09.1...2026.12.10.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.09.1...2026.12.10.0)
+
+- - -
+
 ## 2026.12.09.1
 
 ### Bug Fixes
