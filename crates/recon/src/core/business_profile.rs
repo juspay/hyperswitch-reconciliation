@@ -1,5 +1,7 @@
 use api_models::business_profile as api;
-use api_models::business_profile::{LinkingStatusResponse, ReconStatusResponse};
+use api_models::business_profile::{
+    FlowStatusResponse, LinkingStatusResponse, ReconStatusResponse,
+};
 use common_utils::{
     auth::AuthContext, id_generation::generate_id_with_default_len, id_type::MerchantId,
 };
@@ -236,16 +238,30 @@ pub async fn get_linking_status(
         .count_linking_pending_entries_by_account_ids(&account_ids)
         .await
         .change_context(BusinessProfileError::InternalServerError)?;
-    let flow_pending_count = state
-        .store
-        .count_flow_pending_entry_links_by_profile_id(&auth_context.profile_id)
-        .await
-        .change_context(BusinessProfileError::InternalServerError)?;
-    let pending_entries = u64::try_from(linking_pending_count + flow_pending_count)
+    let pending_entries = u64::try_from(linking_pending_count)
         .change_context(BusinessProfileError::InternalServerError)?;
 
     Ok(ApplicationResponse::json(LinkingStatusResponse {
         processor_status,
         pending_entries,
+    }))
+}
+
+pub async fn get_flow_status(
+    state: AppState,
+    auth_context: AuthContext,
+) -> BusinessProfileResult<FlowStatusResponse> {
+    let processor_status = *state.flow_processor_status.borrow();
+    let count = state
+        .store
+        .count_flow_pending_entry_links_by_profile_id(&auth_context.profile_id)
+        .await
+        .change_context(BusinessProfileError::InternalServerError)?;
+    let pending_entry_links =
+        u64::try_from(count).change_context(BusinessProfileError::InternalServerError)?;
+
+    Ok(ApplicationResponse::json(FlowStatusResponse {
+        processor_status,
+        pending_entry_links,
     }))
 }
