@@ -38,7 +38,7 @@ impl ExceptionReportFilters {
 pub struct TransactionFlowReportFilters {
     #[serde(flatten)]
     pub time_range: TimeRange,
-    pub rule_id: String,
+    pub flow_config_id: String,
     #[serde(default)]
     pub emails: HashSet<String>,
 }

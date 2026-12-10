@@ -1,15 +1,22 @@
 use std::collections::HashSet;
 
 use api_models::recon_rule::aging_config::AgingConfigApiRequest;
-use api_models::reporting::{ExceptionReportFilters, TransactionReportFilters};
+use api_models::reporting::{
+    ExceptionReportFilters, TransactionFlowReportFilters, TransactionReportFilters,
+};
 use common_enums::BalanceDirection;
 use common_types::date_time::TimeRange;
 use common_utils::date_time;
 use rstest::rstest;
+use serde_json::json;
 use time::Duration;
 
 use crate::{
-    api::{account_test::create_test_account, transaction_test::create_test_recon_rule},
+    api::{
+        account_test::create_test_account,
+        flow_config_test::{create_flow_config, setup_flows, update_flow_config},
+        transaction_test::create_test_recon_rule,
+    },
     common::{TestApp, TestClient},
 };
 
@@ -119,4 +126,59 @@ async fn test_trigger_report_defaults_end_time_to_now() {
         .await;
 
     assert_eq!(response.status(), 200);
+}
+
+#[rstest]
+#[case::active(true, 200)]
+#[case::inactive(false, 400)]
+#[actix_web::test]
+async fn test_trigger_transaction_flow_report(#[case] is_active: bool, #[case] status: u16) {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (merchant_id, profile_id, token) = client.bootstrap("Test Merchant", "Test Profile").await;
+    let setup = setup_flows(&client, &token, &merchant_id, &profile_id).await;
+    let flow_config = create_flow_config(&client, &token, &setup.payment_flow_request()).await;
+    if !is_active {
+        update_flow_config(
+            &client,
+            &token,
+            &flow_config.flow_config_id,
+            &json!({"is_active": false}),
+        )
+        .await;
+    }
+
+    let response = client
+        .post("/report/transaction_flows")
+        .with_auth(&token)
+        .json(&TransactionFlowReportFilters {
+            time_range: time_range(),
+            flow_config_id: flow_config.flow_config_id,
+            emails: HashSet::new(),
+        })
+        .send()
+        .await;
+
+    assert_eq!(response.status(), status);
+}
+
+#[actix_web::test]
+async fn test_trigger_transaction_flow_report_flow_config_not_found() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (_merchant_id, _profile_id, token) =
+        client.bootstrap("Test Merchant", "Test Profile").await;
+
+    let response = client
+        .post("/report/transaction_flows")
+        .with_auth(&token)
+        .json(&TransactionFlowReportFilters {
+            time_range: time_range(),
+            flow_config_id: "flow_cfg_does_not_exist".to_string(),
+            emails: HashSet::new(),
+        })
+        .send()
+        .await;
+
+    assert_eq!(response.status(), 404);
 }

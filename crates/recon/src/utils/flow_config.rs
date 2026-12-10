@@ -200,6 +200,37 @@ fn validate_rule_chains(
     Ok(())
 }
 
+pub fn longest_rule_chain(
+    anchor_rule_id: &str,
+    config_data: &FlowConfigData,
+    transaction_rule_ids: &HashMap<&str, &str>,
+) -> FlowConfigResult<usize> {
+    let FlowConfigData::V1(config_data) = config_data;
+
+    let mut next_rule_ids: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for RuleAdjacency {
+        rule_id,
+        link_config_ids,
+    } in &config_data.adjacency
+    {
+        for link_config_id in link_config_ids {
+            if let Some(&next_rule_id) = transaction_rule_ids.get(link_config_id.as_str()) {
+                next_rule_ids
+                    .entry(rule_id.as_str())
+                    .or_default()
+                    .insert(next_rule_id);
+            }
+        }
+    }
+
+    chain_length(
+        anchor_rule_id,
+        &next_rule_ids,
+        &mut Vec::new(),
+        &mut HashMap::new(),
+    )
+}
+
 fn chain_length<'a>(
     rule_id: &'a str,
     next_rule_ids: &BTreeMap<&'a str, BTreeSet<&'a str>>,
@@ -364,6 +395,48 @@ mod tests {
         assert_eq!(
             error_message(validate_rule_chains("a", &next_rule_ids)),
             Some("Invalid flow config: Rule x can't be reached from the anchor rule a".to_owned())
+        );
+    }
+
+    fn config_data(adjacency: Vec<(&str, Vec<&str>)>) -> FlowConfigData {
+        FlowConfigData::V1(FlowConfigDataV1 {
+            adjacency: adjacency
+                .into_iter()
+                .map(|(rule_id, link_config_ids)| RuleAdjacency {
+                    rule_id: rule_id.to_owned(),
+                    link_config_ids: link_config_ids.into_iter().map(str::to_owned).collect(),
+                })
+                .collect(),
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::anchor_only(vec![], vec![], 1)]
+    #[case::chain(
+        vec![("a", vec!["ab"]), ("b", vec!["bc"])],
+        vec![("ab", "b"), ("bc", "c")],
+        3
+    )]
+    #[case::longer_branch_wins(
+        vec![("a", vec!["ab", "ac"]), ("b", vec!["bd"]), ("d", vec!["de"])],
+        vec![("ab", "b"), ("ac", "c"), ("bd", "d"), ("de", "e")],
+        4
+    )]
+    #[case::unknown_link_config_adds_no_leg(
+        vec![("a", vec!["ab", "gone"])],
+        vec![("ab", "b")],
+        2
+    )]
+    fn longest_rule_chain_counts_rules(
+        #[case] adjacency: Vec<(&str, Vec<&str>)>,
+        #[case] transaction_rule_ids: Vec<(&str, &str)>,
+        #[case] expected: usize,
+    ) {
+        let transaction_rule_ids = transaction_rule_ids.into_iter().collect();
+
+        assert_eq!(
+            longest_rule_chain("a", &config_data(adjacency), &transaction_rule_ids).ok(),
+            Some(expected)
         );
     }
 }

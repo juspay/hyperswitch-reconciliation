@@ -2,10 +2,14 @@ use api_models::reporting::{
     ExceptionReportFilters, TransactionFlowReportFilters, TransactionReportFilters,
 };
 use common_utils::{auth::AuthContext, date_time};
+use diesel_models::link_config::LinkConfigListFilter;
 use error_stack::{Report, ResultExt};
 use external_services::user::interfaces::UserInterface;
-use std::collections::HashSet;
-use storage_impl::recon_rule::ReconRuleReadInterface;
+use std::collections::{HashMap, HashSet};
+use storage_impl::{
+    flow_config::FlowConfigReadInterface, link_config::LinkConfigReadInterface,
+    recon_rule::ReconRuleReadInterface,
+};
 
 use crate::{
     config::ReportType,
@@ -19,6 +23,7 @@ use crate::{
     },
     routes::AppState,
     types::ApplicationResponse,
+    utils::flow_config::longest_rule_chain,
 };
 
 pub async fn generate_transaction_report(
@@ -156,13 +161,44 @@ pub async fn generate_transaction_flow_report(
         .validate()
         .map_err(|_| ReportError::TimeRangeValidationError)?;
 
-    state
+    let flow_config = state
         .store
-        .find_recon_rule_by_profile_id_and_rule_id(&auth.profile_id, &filters.rule_id)
+        .find_flow_config_by_profile_id_and_flow_config_id(
+            &auth.profile_id,
+            &filters.flow_config_id,
+        )
         .await
-        .to_not_found_response(|| ReportError::RuleNotFound {
-            rule_id: filters.rule_id.clone(),
+        .to_not_found_response(|| ReportError::FlowConfigNotFound {
+            flow_config_id: filters.flow_config_id.clone(),
         })?;
+    if !flow_config.is_active {
+        return Err(Report::new(ReportError::FlowConfigInactive {
+            flow_config_id: flow_config.id,
+        }));
+    }
+
+    let link_configs = state
+        .store
+        .list_link_configs_by_profile_id(&auth.profile_id, LinkConfigListFilter::default())
+        .await
+        .change_context(ReportError::InternalServerError)?;
+
+    let transaction_rule_ids: HashMap<&str, &str> = link_configs
+        .iter()
+        .map(|link_config| {
+            (
+                link_config.id.as_str(),
+                link_config.transaction_rule_id.as_str(),
+            )
+        })
+        .collect();
+    
+    let max_legs = longest_rule_chain(
+        &flow_config.anchor_rule_id,
+        &flow_config.config_data,
+        &transaction_rule_ids,
+    )
+    .change_context(ReportError::InternalServerError)?;
 
     let primary_email = state
         .user_client
@@ -185,7 +221,9 @@ pub async fn generate_transaction_flow_report(
 
     let payload = TransactionFlowReportLambdaPayload {
         profile_id: auth.profile_id,
-        rule_id: filters.rule_id,
+        link_config_ids: flow_config.config_data.link_config_ids(),
+        flow_config_id: flow_config.id,
+        max_legs,
         start_time: filters.time_range.start_time,
         end_time: filters.time_range.end_time.unwrap_or_else(date_time::now),
         emails: emails.into_iter().collect(),

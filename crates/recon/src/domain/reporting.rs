@@ -31,7 +31,9 @@ pub struct ExceptionReportLambdaPayload {
 #[derive(Serialize)]
 pub struct TransactionFlowReportLambdaPayload {
     pub profile_id: String,
-    pub rule_id: String,
+    pub flow_config_id: String,
+    pub max_legs: usize,
+    pub link_config_ids: Vec<String>,
     #[serde(with = "iso8601")]
     pub start_time: PrimitiveDateTime,
     #[serde(with = "iso8601")]
