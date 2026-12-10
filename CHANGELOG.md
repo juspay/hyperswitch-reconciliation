@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.10.1
+
+### Performance
+
+- **staging-entry:** Index pending staging entries and resolve zizmor findings ([#78](https://github.com/juspay/hyperswitch-reconciliation/pull/78)) ([`2e4493e`](https://github.com/juspay/hyperswitch-reconciliation/commit/2e4493e62ee850660b19ca605c0ac6d5f6e93dec))
+
+**Full Changelog:** [`2026.12.10.0...2026.12.10.1`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.10.0...2026.12.10.1)
+
+- - -
+
 ## 2026.12.10.0
 
 ### Features
