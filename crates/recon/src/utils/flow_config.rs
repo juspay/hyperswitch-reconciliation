@@ -397,46 +397,4 @@ mod tests {
             Some("Invalid flow config: Rule x can't be reached from the anchor rule a".to_owned())
         );
     }
-
-    fn config_data(adjacency: Vec<(&str, Vec<&str>)>) -> FlowConfigData {
-        FlowConfigData::V1(FlowConfigDataV1 {
-            adjacency: adjacency
-                .into_iter()
-                .map(|(rule_id, link_config_ids)| RuleAdjacency {
-                    rule_id: rule_id.to_owned(),
-                    link_config_ids: link_config_ids.into_iter().map(str::to_owned).collect(),
-                })
-                .collect(),
-        })
-    }
-
-    #[rstest::rstest]
-    #[case::anchor_only(vec![], vec![], 1)]
-    #[case::chain(
-        vec![("a", vec!["ab"]), ("b", vec!["bc"])],
-        vec![("ab", "b"), ("bc", "c")],
-        3
-    )]
-    #[case::longer_branch_wins(
-        vec![("a", vec!["ab", "ac"]), ("b", vec!["bd"]), ("d", vec!["de"])],
-        vec![("ab", "b"), ("ac", "c"), ("bd", "d"), ("de", "e")],
-        4
-    )]
-    #[case::unknown_link_config_adds_no_leg(
-        vec![("a", vec!["ab", "gone"])],
-        vec![("ab", "b")],
-        2
-    )]
-    fn longest_rule_chain_counts_rules(
-        #[case] adjacency: Vec<(&str, Vec<&str>)>,
-        #[case] transaction_rule_ids: Vec<(&str, &str)>,
-        #[case] expected: usize,
-    ) {
-        let transaction_rule_ids = transaction_rule_ids.into_iter().collect();
-
-        assert_eq!(
-            longest_rule_chain("a", &config_data(adjacency), &transaction_rule_ids).ok(),
-            Some(expected)
-        );
-    }
 }

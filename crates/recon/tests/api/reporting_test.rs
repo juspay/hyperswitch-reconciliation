@@ -8,13 +8,12 @@ use common_enums::BalanceDirection;
 use common_types::date_time::TimeRange;
 use common_utils::date_time;
 use rstest::rstest;
-use serde_json::json;
 use time::Duration;
 
 use crate::{
     api::{
         account_test::create_test_account,
-        flow_config_test::{create_flow_config, setup_flows, update_flow_config},
+        flow_config_test::{create_flow_config, setup_flows},
         transaction_test::create_test_recon_rule,
     },
     common::{TestApp, TestClient},
@@ -128,25 +127,13 @@ async fn test_trigger_report_defaults_end_time_to_now() {
     assert_eq!(response.status(), 200);
 }
 
-#[rstest]
-#[case::active(true, 200)]
-#[case::inactive(false, 400)]
 #[actix_web::test]
-async fn test_trigger_transaction_flow_report(#[case] is_active: bool, #[case] status: u16) {
+async fn test_trigger_transaction_flow_report() {
     let app = TestApp::new().await;
     let client = app.api_client();
     let (merchant_id, profile_id, token) = client.bootstrap("Test Merchant", "Test Profile").await;
     let setup = setup_flows(&client, &token, &merchant_id, &profile_id).await;
     let flow_config = create_flow_config(&client, &token, &setup.payment_flow_request()).await;
-    if !is_active {
-        update_flow_config(
-            &client,
-            &token,
-            &flow_config.flow_config_id,
-            &json!({"is_active": false}),
-        )
-        .await;
-    }
 
     let response = client
         .post("/report/transaction_flows")
@@ -159,7 +146,7 @@ async fn test_trigger_transaction_flow_report(#[case] is_active: bool, #[case] s
         .send()
         .await;
 
-    assert_eq!(response.status(), status);
+    assert_eq!(response.status(), 200);
 }
 
 #[actix_web::test]

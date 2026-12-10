@@ -99,7 +99,7 @@ pub async fn trigger_exception_report(
     request_body = TransactionFlowReportRequest,
     responses(
         (status = 200, description = "Transaction flow report triggered"),
-        (status = 400, description = "Invalid time range or inactive flow config"),
+        (status = 400, description = "Invalid time range"),
         (status = 401, description = "Unauthorized"),
         (status = 404, description = "Flow config not found"),
         (status = 500, description = "Internal server error"),

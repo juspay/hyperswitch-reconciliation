@@ -171,11 +171,6 @@ pub async fn generate_transaction_flow_report(
         .to_not_found_response(|| ReportError::FlowConfigNotFound {
             flow_config_id: request.flow_config_id.clone(),
         })?;
-    if !flow_config.is_active {
-        return Err(Report::new(ReportError::FlowConfigInactive {
-            flow_config_id: flow_config.id,
-        }));
-    }
 
     let link_configs = state
         .store

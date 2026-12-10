@@ -18,8 +18,6 @@ pub enum ReportError {
     LambdaInvocationFailed,
     #[error("Flow config not found: {flow_config_id}")]
     FlowConfigNotFound { flow_config_id: String },
-    #[error("Flow config is not active: {flow_config_id}")]
-    FlowConfigInactive { flow_config_id: String },
 }
 
 impl ErrorSwitch<ApiErrorResponse> for ReportError {
@@ -48,9 +46,6 @@ impl ErrorSwitch<ApiErrorResponse> for ReportError {
             )),
             Self::FlowConfigNotFound { .. } => {
                 ApiErrorResponse::NotFound(ApiError::new("RP", 1806, self.to_string(), None))
-            }
-            Self::FlowConfigInactive { .. } => {
-                ApiErrorResponse::BadRequest(ApiError::new("RP", 1807, self.to_string(), None))
             }
         }
     }
