@@ -20,8 +20,8 @@ HTTP 200 means the asynchronous invocation was accepted, not that report generat
 - The three `generate_*_report` functions are plain functions, not a trait - each owns its rule lookup, email resolution, payload construction, and Lambda invoke; aging computation applies only to transaction/exception reports
 - `domain/reporting.rs` holds the three Lambda payload structs (plain data, no logic, no I/O) - all DB/user-client/FaaS calls stay in `core/reporting.rs`
 - `TransactionReportFilters`/`ExceptionReportFilters`/`TransactionFlowReportFilters` and their Lambda payload counterparts are separate types per report kind - the transaction-flow payload has only `profile_id`, `rule_id`, `start_time`, `end_time`, and `emails`
-- Reports are gated by the existing `ProfileReconTransactionRead`/`ProfileReconExceptionRead` permissions rather than a new `ReconReport` permission - a brand new permission would need to be registered and granted to roles in the separate user-authorization system before it could work in production, so reusing an already-granted permission avoids that dependency entirely. `Read` (not `Write`) because triggering a report mutates nothing in recon - it reads existing rows and mails them out; the `POST` is only there to carry a filter body
-- Transaction-flow reports use JWT auth with `ProfileReconTransactionRead`, the same permission as transaction reports
+- Reports use their domain's Read permission rather than a separate `ReconReport` permission: transactions use `ProfileReconTransactionRead`, exceptions use `ProfileReconExceptionRead`, and transaction flows use `ProfileReconFlowRead`. `Read` (not `Write`) because triggering a report mutates nothing in recon - it reads existing rows and mails them out; the `POST` carries a filter body.
+- Register/grant `ProfileReconFlowRead` in Hyperswitch before deploying flow-report enforcement. Legacy transaction-read access alone no longer authorizes flow reports; existing custom roles need explicit flow grants.
 
 ## Common Gotchas
 <!-- AI-UPDATED: 2026-11-02 - Transaction-flow request/config contract and aging clarification -->
