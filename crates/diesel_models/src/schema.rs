@@ -131,8 +131,8 @@ diesel::table! {
         created_at -> Timestamp,
         last_modified_at -> Timestamp,
         #[max_length = 64]
-        flow_status -> Nullable<Varchar>,
-        flow_data -> Nullable<Jsonb>,
+        flow_status -> Varchar,
+        flow_data -> Jsonb,
     }
 }
 

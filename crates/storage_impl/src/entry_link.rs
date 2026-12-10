@@ -26,6 +26,11 @@ pub trait EntryLinkReadInterface {
 
     async fn list_flow_pending_entry_links(&self, limit: u16) -> StorageResult<Vec<EntryLink>>;
 
+    async fn count_flow_pending_entry_links_by_profile_id(
+        &self,
+        profile_id: &str,
+    ) -> StorageResult<i64>;
+
     async fn list_transaction_edges(
         &self,
         transaction_ids: &[String],
@@ -78,6 +83,14 @@ impl EntryLinkReadInterface for Store {
     async fn list_flow_pending_entry_links(&self, limit: u16) -> StorageResult<Vec<EntryLink>> {
         let conn = self.read_conn().await?;
         EntryLink::list_flow_pending(&conn, limit).await
+    }
+
+    async fn count_flow_pending_entry_links_by_profile_id(
+        &self,
+        profile_id: &str,
+    ) -> StorageResult<i64> {
+        let conn = self.read_conn().await?;
+        EntryLink::count_flow_pending_by_profile_id(&conn, profile_id).await
     }
 
     async fn list_transaction_edges(

@@ -91,6 +91,28 @@ impl EntryLink {
         .attach("Error while listing entry links pending flow processing")
     }
 
+    pub async fn count_flow_pending_by_profile_id(
+        conn: &impl ReadConnection,
+        profile_id: &str,
+    ) -> StorageResult<i64> {
+        let query = entry_link::table
+            .filter(entry_link::profile_id.eq(profile_id.to_owned()))
+            .filter(entry_link::flow_status.eq(DieselEntryLinkFlowStatus::Pending))
+            .count();
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+            query.get_result_async::<i64>(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Count,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!("Error while counting flow pending entry links for profile_id: {profile_id}")
+        })
+    }
+
     pub async fn list_transaction_edges(
         conn: &impl ReadConnection,
         transaction_ids: &[String],
