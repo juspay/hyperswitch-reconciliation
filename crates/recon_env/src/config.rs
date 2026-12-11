@@ -15,8 +15,25 @@ pub fn builder(
         .set_override("env", environment)
 }
 
-/// Config path.
+/// Config path for recon.
 pub fn config_path(environment: &str, explicit_config_path: Option<PathBuf>) -> PathBuf {
+    resolve_config_path(environment, explicit_config_path, get_config_directory)
+}
+
+/// Config path for the reporting service.
+pub fn reporting_config_path(environment: &str, explicit_config_path: Option<PathBuf>) -> PathBuf {
+    resolve_config_path(
+        environment,
+        explicit_config_path,
+        get_reporting_config_directory,
+    )
+}
+
+fn resolve_config_path(
+    environment: &str,
+    explicit_config_path: Option<PathBuf>,
+    config_directory: fn() -> PathBuf,
+) -> PathBuf {
     let mut config_path = PathBuf::new();
     if let Some(explicit_config_path_val) = explicit_config_path {
         config_path.push(explicit_config_path_val);
@@ -27,8 +44,7 @@ pub fn config_path(environment: &str, explicit_config_path: Option<PathBuf>) -> 
             _ => "config.toml",
         };
 
-        let config_directory = get_config_directory();
-        config_path.push(config_directory);
+        config_path.push(config_directory());
         config_path.push(config_file_name);
     }
     config_path
@@ -44,4 +60,8 @@ pub fn get_config_directory() -> PathBuf {
     config_path.push(env::workspace_path());
     config_path.push(config_directory);
     config_path
+}
+
+pub fn get_reporting_config_directory() -> PathBuf {
+    get_config_directory().join("reporting")
 }

@@ -1399,7 +1399,7 @@ pub enum Granularity {
 )]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
-pub enum HealthComponent {
+pub enum ReconHealthComponent {
     Database,
     Encryption,
     UserClient,
