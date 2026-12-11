@@ -3,6 +3,7 @@ pub mod api_key;
 pub mod business_profile;
 pub mod entry;
 pub mod entry_link;
+pub mod flow_config;
 pub mod generics;
 pub mod ingestion_config;
 pub mod ingestion_history;
@@ -18,6 +19,7 @@ pub mod search_expectation;
 pub mod search_group;
 pub mod staging_entry;
 pub mod transaction;
+pub mod transaction_flow;
 pub mod transformation_config;
 pub mod transformation_history;
 

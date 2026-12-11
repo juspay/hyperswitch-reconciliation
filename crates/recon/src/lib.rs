@@ -4,7 +4,7 @@ use actix_web::{
     middleware::ErrorHandlers,
     web, App,
 };
-use common_enums::{LinkingProcessorStatus, ReconProcessorStatus};
+use common_enums::{FlowProcessorStatus, LinkingProcessorStatus, ReconProcessorStatus};
 use external_services::{
     faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
 };
@@ -54,11 +54,14 @@ pub fn make_app(
     app = app.service(routes::app::StagingEntry::server(state.clone()));
     app = app.service(routes::app::Transaction::server(state.clone()));
     app = app.service(routes::app::Entry::server(state.clone()));
+    app = app.service(routes::app::EntryLink::server(state.clone()));
     app = app.service(routes::app::Overview::server(state.clone()));
     app = app.service(routes::app::ReconRule::server(state.clone()));
     app = app.service(routes::app::LinkConfig::server(state.clone()));
+    app = app.service(routes::app::FlowConfig::server(state.clone()));
     app = app.service(routes::app::ReconEngine::server(state.clone()));
     app = app.service(routes::app::LinkingProcessor::server(state.clone()));
+    app = app.service(routes::app::FlowProcessor::server(state.clone()));
     app = app.service(routes::app::Ingestion::server(state.clone()));
     app = app.service(routes::app::Transformation::server(state.clone()));
     app = app.service(routes::app::Report::server(state.clone()));
@@ -135,6 +138,7 @@ pub async fn initialize_server(
 
     let (sx, rx) = watch::channel(ReconProcessorStatus::Stopped);
     let (linking_sx, linking_rx) = watch::channel(LinkingProcessorStatus::Stopped);
+    let (flow_sx, flow_rx) = watch::channel(FlowProcessorStatus::Stopped);
 
     // Create encryption client
     let encryption_client = config
@@ -160,6 +164,7 @@ pub async fn initialize_server(
         ingestion,
         recon_processor_status: sx,
         linking_processor_status: linking_sx,
+        flow_processor_status: flow_sx,
         encryption_client,
         user_client,
         api_key_hash_key,
@@ -170,6 +175,7 @@ pub async fn initialize_server(
         state.clone(),
         linking_rx,
     ));
+    tokio::spawn(core::flow_processor::flow_processor(state.clone(), flow_rx));
 
     // Bind to the configured address and port
     let listener = std::net::TcpListener::bind((config.server.host.as_str(), config.server.port))

@@ -1405,4 +1405,5 @@ pub enum ReconHealthComponent {
     UserClient,
     ReconProcessor,
     LinkingProcessor,
+    FlowProcessor,
 }

@@ -46,6 +46,13 @@ pub async fn check(
                     Err(Report::new(HealthCheckError::ProcessorNotAlive))
                 }
             }
+            HealthComponent::FlowProcessor => {
+                if state.flow_processor_status.receiver_count() > 0 {
+                    Ok(())
+                } else {
+                    Err(Report::new(HealthCheckError::ProcessorNotAlive))
+                }
+            }
         }
     };
 

@@ -5,6 +5,7 @@ pub mod connection;
 pub mod entry;
 pub mod entry_link;
 pub mod errors;
+pub mod flow_config;
 pub mod ingestion_config;
 pub mod ingestion_history;
 pub mod link_config;
@@ -21,6 +22,7 @@ pub mod search_expectation;
 pub mod search_group;
 pub mod staging_entry;
 pub mod transaction;
+pub mod transaction_flow;
 pub mod transformation_config;
 pub mod transformation_history;
 
