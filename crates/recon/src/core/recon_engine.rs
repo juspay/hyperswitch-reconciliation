@@ -1,10 +1,15 @@
-use api_models::recon_engine::{ProcessorStatusResponse, ReconTriggerResponse};
+use api_models::recon_engine::{
+    ProcessorStatusRequest, ProcessorStatusResponse, ProcessorStatusUpdateQuery,
+    ProcessorStatusUpdateResponse, ReconTriggerResponse,
+};
 use common_enums::{DieselStagingEntryStatus, ReconProcessorStatus};
 use common_types::staging_entry::status::DomainStagingEntryStatus;
+use error_stack::ResultExt;
 use recon_env::logging;
 use tokio::sync::watch;
 
 use crate::{
+    core::flow_processor::update_null_flow_status,
     domain::recon_engine::process_staging_entry_core_v2,
     errors::{conversions::StorageErrorExt, recon_engine::ReconEngineResponse, ReconEngineError},
     routes::AppState,
@@ -67,14 +72,26 @@ pub async fn process_duplicate_staging_entry(
 
 pub async fn set_processor_status(
     state: AppState,
-    status: ReconProcessorStatus,
-) -> ReconEngineResponse<()> {
-    state
-        .recon_processor_status
-        .send(status)
-        .map_err(|_| ReconEngineError::InternalServerError)?;
+    request: ProcessorStatusRequest,
+    query: ProcessorStatusUpdateQuery,
+) -> ReconEngineResponse<ProcessorStatusUpdateResponse> {
+    let next_cursor = match request.flow_status_context {
+        Some(context) => update_null_flow_status(&state, context, request.cursor, query.limit)
+            .await
+            .change_context(ReconEngineError::InternalServerError)?,
+        None => None,
+    };
 
-    Ok(ApplicationResponse::StatusOk)
+    if let Some(status) = request.status {
+        state
+            .recon_processor_status
+            .send(status)
+            .map_err(|_| ReconEngineError::InternalServerError)?;
+    }
+
+    Ok(ApplicationResponse::json(ProcessorStatusUpdateResponse {
+        next_cursor,
+    }))
 }
 
 pub async fn get_processor_status(

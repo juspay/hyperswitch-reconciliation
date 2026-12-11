@@ -6,9 +6,10 @@ use api_models::{
     entry_link::GetEntryLinkResponse,
     flow_config::{GetFlowConfigResponse, GetTransactionFlowResponse},
     flow_processor::{FlowProcessorStatusResponse, FlowTriggerResponse},
+    recon_engine::{ProcessorStatusResponse, ProcessorStatusUpdateResponse},
     transaction::{DirectTransactionEntry, TransactionEntry, TransactionRequest},
 };
-use common_enums::{BalanceDirection, Currency, FlowProcessorStatus};
+use common_enums::{BalanceDirection, Currency, FlowProcessorStatus, ReconProcessorStatus};
 use common_types::{
     flow::{
         status::{DomainEntryLinkFlowStatus, EntryLinkFlowFailureReason},
@@ -786,6 +787,58 @@ async fn enqueue_accepts_only_failed_links_of_the_callers_profile() {
     )
     .await;
     assert_processed(&client, &link_id).await;
+}
+
+#[actix_web::test]
+async fn processor_status_flow_status_context_keeps_existing_flow_state() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (merchant_id, profile_id, token) = client.bootstrap("Flow merchant", "Flow profile").await;
+    let setup = setup_flows(&client, &token, &merchant_id, &profile_id).await;
+    let edges = [("p1", "s1"), ("s1", "b1")];
+    let mut graph = FlowGraph::new(&client, &token, &setup, &edges);
+    graph.add(&["p1", "s1", "b1"]).await;
+    let pending_link_id = graph.link_id(("p1", "s1")).await;
+    let failed_link_id = graph.link_id(("s1", "b1")).await;
+    process_link_failure(&client, &failed_link_id, NO_FLOW_CONFIG_FOUND).await;
+
+    let path = "/recon_engine/processor/status";
+    let response = client
+        .post(path)
+        .json(&json!({ "flow_status_context": "no_flow_config_found" }))
+        .send()
+        .await;
+    assert_eq!(response.status(), 401);
+
+    for (query, body) in [
+        ("", json!({})),
+        ("", json!({ "status": "stopped" })),
+        ("", json!({ "flow_status_context": "no_flow_config_found" })),
+        (
+            "?limit=10",
+            json!({ "flow_status_context": "no_flow_config_found", "cursor": "elink_" }),
+        ),
+        (
+            "?limit=10000",
+            json!({ "status": "stopped", "flow_status_context": "no_flow_config_found" }),
+        ),
+    ] {
+        let response = client
+            .post(&format!("{path}{query}"))
+            .with_admin_key()
+            .json(&body)
+            .send()
+            .await;
+        let result: ProcessorStatusUpdateResponse = client.expect_success(response).await;
+        assert_eq!(result.next_cursor, None, "{query} {body}");
+    }
+
+    let response = client.get(path).with_admin_key().send().await;
+    let status: ProcessorStatusResponse = client.expect_success(response).await;
+    assert_eq!(status.status, ReconProcessorStatus::Stopped);
+
+    assert_pending(&client, &pending_link_id).await;
+    assert_failed_without_flow_config(&client, &failed_link_id).await;
 }
 
 async fn profile_pending_entries(client: &TestClient, token: &str, profile_id: &str) -> u64 {

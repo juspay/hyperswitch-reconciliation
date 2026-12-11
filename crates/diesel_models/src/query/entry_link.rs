@@ -199,6 +199,55 @@ impl EntryLink {
             format!("Error while updating entry link for entry_link_id: {entry_link_id}")
         })
     }
+
+    pub async fn update_null_flow(
+        conn: &impl WriteConnection,
+        cursor: Option<String>,
+        entry_link_update: EntryLinkUpdateInternal,
+        limit: u16,
+    ) -> StorageResult<Vec<String>> {
+        let id_query = entry_link::table
+            .select(entry_link::id)
+            .filter(entry_link::id.gt(cursor.unwrap_or_default()))
+            .filter(entry_link::flow_status.is_null())
+            .order(entry_link::id.asc())
+            .limit(i64::from(limit));
+
+        logging::debug!(query = %debug_query::<Pg, _>(&id_query).to_string());
+
+        let entry_link_ids: Vec<String> =
+            generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+                id_query.get_results_async(conn.inner()),
+                generics::db_metrics::DatabaseOperation::Filter,
+            )
+            .await
+            .change_context(DatabaseError::Others)
+            .attach("Error while listing entry links without a flow status")?;
+
+        if entry_link_ids.is_empty() {
+            return Ok(entry_link_ids);
+        }
+
+        let query = diesel::update(entry_link::table)
+            .filter(
+                entry_link::id
+                    .eq_any(entry_link_ids.clone())
+                    .and(entry_link::flow_status.is_null()),
+            )
+            .set(entry_link_update);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+            query.execute_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Update,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach("Error while updating entry links without a flow status")?;
+
+        Ok(entry_link_ids)
+    }
 }
 
 impl EntryLinkNew {
