@@ -6,7 +6,8 @@ use actix_web::{
 };
 use common_enums::{FlowProcessorStatus, LinkingProcessorStatus, ReconProcessorStatus};
 use external_services::{
-    faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
+    faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
+    scheduler::SchedulerHandler,
 };
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
@@ -154,6 +155,11 @@ pub async fn initialize_server(
     // Create HyperSwitch client
     let user_client = config.user_client.get_inner().get_user_client();
 
+    // Create Redis handler
+    let redis = RedisHandler::from_config(config.redis.get_inner())
+        .await
+        .map_err(|e| format!("Failed to create Redis client: {e:?}"))?;
+
     // Create app state
     let state = AppState {
         store,
@@ -168,6 +174,7 @@ pub async fn initialize_server(
         encryption_client,
         user_client,
         api_key_hash_key,
+        redis,
     };
 
     tokio::spawn(core::recon_engine::recon_processor_v2(state.clone(), rx));

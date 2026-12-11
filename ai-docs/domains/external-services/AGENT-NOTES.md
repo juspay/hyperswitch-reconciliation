@@ -41,6 +41,16 @@
 - **Retries come from the endpoint's policy**: the Invokr server accepts a per-job `max_attempts` override, but the Smithy model (and so `invokr_sdk` v0.6.0) does not carry it. Add it to invokr's `CreateJobInput` and bump the tag rather than hand-rolling the request
 - **`api_token` is recon's own static API token**, one entry in Invokr's `INVOKR_API_STATIC_TOKENS`, not the shared `INVOKR_API_KEY`. Invokr keeps that key only as a legacy pre-OIDC fallback and will drop it. Both go out as a Bearer token, so switching needs no code change
 - **`api_token` goes through `SecretsHandler`**, so `scheduler` is a `SecretStateContainer` in `Config` (unlike `faas`, which holds no secrets)
+<!-- AI-UPDATED: 2026-12-08 - Redis backends added -->
+- **Redis defaults to `Noop`** like FaaS and the scheduler: a missing `[redis]` section boots normally, and `RedisHandler::connection()` returns `RedisError::NotConfigured`. A real backend connects at startup, so an unreachable host fails the boot
+- **Redis follows the same layout as `faas`/`scheduler`**: `redis_backend` is `noop`, `aws_elasticache`, `oci_cache` or `self_hosted` (local Docker), each with its own config struct and its own client under `redis/implementations/`. The clients share `implementations/connection.rs`, because every backend speaks the Redis protocol
+- **Each backend's struct holds only what that service needs**: `aws_elasticache` has `tls_enabled` and `auth_token` (ElastiCache certificates are publicly trusted, and a token needs in-transit encryption); `oci_cache` is always TLS and has only `tls_ca_certificate_path`; `self_hosted` has the full Hyperswitch-style set (`username`, `password`, `tls_enabled`, `tls_ca_certificate_path`)
+- **`RedisInterface` only hands out the connection**: Redis is general-purpose here, so callers run their own commands on it. Add named operations to the trait when a feature needs a backend-independent one
+- **Recon uses the `redis` crate directly, not Hyperswitch's `redis_interface`**: unlike `oci_kms`, that crate depends on Hyperswitch's own `common_utils` and `error-stack` 0.4, so it is not usable standalone
+- **Single endpoint only**: no cluster mode on any backend
+- **Gotcha**: `implementations/connection.rs` installs the rustls `aws-lc-rs` provider for TLS connections. Both `aws-lc-rs` and `ring` are compiled into rustls here, so without it the first TLS connection panics instead of returning an error
+- **Gotcha**: an all-digit `auth_token`, `password` or `username` set through an env var fails config loading (`invalid type: integer, expected a string`). The loader parses env values, and inside a tagged enum the number is not turned back into a string. KMS ciphertext is never all digits, so this only bites plain values
+- **Not in `/health/deep` yet**: the health rule is to check only clients used for real work. Add a `HealthComponent` when the first feature uses Redis
 <!-- AI-UPDATED: 2025-03-13 - User client gotchas from refactor -->
 - **Config Breaking Change**: `[hyperswitch_client]` config section removed, replaced with `[user_client]`
 - **Mock User Response**: MockUserClient creates predictable test users with pattern: name="User {user_id}", email="{user_id}@test.com"

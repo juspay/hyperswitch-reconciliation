@@ -9,7 +9,7 @@ use config::{Environment, File};
 use error_stack::{Report, ResultExt};
 use external_services::{
     faas::FaasConfig, file_storage::FileStorageConfig, secrets::SecretsManagementConfig,
-    ApplicationEncryptionConfig, SchedulerConfig, UserConfig,
+    ApplicationEncryptionConfig, RedisConfig, SchedulerConfig, UserConfig,
 };
 use masking::{PeekInterface, Secret};
 use recon_env::{env, logging::LoggerConfig};
@@ -261,6 +261,7 @@ pub struct Config<S: SecretState> {
     pub reporting_service: ReportConfig,
     pub application_encryption: SecretStateContainer<ApplicationEncryptionConfig, S>,
     pub user_client: SecretStateContainer<UserConfig, S>,
+    pub redis: SecretStateContainer<RedisConfig, S>,
 }
 
 impl Config<SecuredSecret> {

@@ -121,3 +121,18 @@ base_url = "${HYPERSWITCH_CLIENT_BASE_URL}"
 internal_api_key = "${HYPERSWITCH_CLIENT_INTERNAL_API_KEY}"
 request_timeout_secs = 30
 client_idle_timeout = 90
+
+# Recon's own Redis (Valkey), not the shared Hyperswitch one.
+[redis]
+redis_backend = "aws_elasticache" # Options: noop, aws_elasticache, oci_cache, self_hosted
+
+[redis.aws_elasticache]
+host = "recon-prod-valkey.xxxxx.cache.amazonaws.com"
+port = 6379
+# tls_enabled = true                   # Only when in-transit encryption is on
+# auth_token = "${REDIS_AUTH_TOKEN}"   # Optional, requires tls_enabled; encrypt with KMS for actual deployment
+
+[redis.oci_cache]
+host = "example.redis.ap-hyderabad-1.oci.oraclecloud.com"
+port = 6379
+tls_ca_certificate_path = "/etc/valkey-ca/ca.pem"
