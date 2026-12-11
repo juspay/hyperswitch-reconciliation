@@ -1,25 +1,20 @@
-use common_enums::HealthComponent;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+/// Result of checking one dependency. `T` is the service's component enum.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "status", rename_all = "snake_case")]
-pub enum ComponentHealth {
-    Healthy {
-        component: HealthComponent,
-    },
-    Unhealthy {
-        component: HealthComponent,
-        error: String,
-    },
+pub enum ComponentHealth<T> {
+    Healthy { component: T },
+    Unhealthy { component: T, error: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct DeepHealthResponse {
-    pub components: Vec<ComponentHealth>,
+pub struct DeepHealthResponse<T> {
+    pub components: Vec<ComponentHealth<T>>,
 }
 
-impl DeepHealthResponse {
+impl<T> DeepHealthResponse<T> {
     pub fn is_healthy(&self) -> bool {
         self.components
             .iter()

@@ -1,6 +1,6 @@
 use actix_web::http::StatusCode;
 use api_models::health::DeepHealthResponse;
-use common_enums::HealthComponent;
+use common_enums::ReconHealthComponent;
 use strum::IntoEnumIterator;
 
 use crate::{
@@ -13,9 +13,11 @@ pub async fn health_check() -> ReconResponse<()> {
     Ok(ApplicationResponse::TextPlain("OK".to_string()))
 }
 
-pub async fn deep_health_check(state: AppState) -> ReconResponse<DeepHealthResponse> {
+pub async fn deep_health_check(
+    state: AppState,
+) -> ReconResponse<DeepHealthResponse<ReconHealthComponent>> {
     let components = futures::future::join_all(
-        HealthComponent::iter().map(|component| health::check(&state, component)),
+        ReconHealthComponent::iter().map(|component| health::check(&state, component)),
     )
     .await;
     let response = DeepHealthResponse { components };
