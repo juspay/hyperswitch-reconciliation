@@ -217,6 +217,7 @@ pub async fn generate_transaction_flow_report(
     let payload = TransactionFlowReportLambdaPayload {
         profile_id: auth.profile_id,
         link_config_ids: flow_config.config_data.link_config_ids(),
+        rule_id: flow_config.anchor_rule_id,
         flow_config_id: flow_config.id,
         max_legs,
         start_time: request.time_range.start_time,
