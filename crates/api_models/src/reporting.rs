@@ -35,15 +35,15 @@ impl ExceptionReportFilters {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct TransactionFlowReportFilters {
+pub struct TransactionFlowReportRequest {
     #[serde(flatten)]
     pub time_range: TimeRange,
-    pub rule_id: String,
+    pub flow_config_id: String,
     #[serde(default)]
     pub emails: HashSet<String>,
 }
 
-impl TransactionFlowReportFilters {
+impl TransactionFlowReportRequest {
     pub fn validate(&self) -> Result<(), String> {
         self.time_range.validate()
     }

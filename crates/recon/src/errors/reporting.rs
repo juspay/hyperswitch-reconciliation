@@ -16,6 +16,8 @@ pub enum ReportError {
     RuleNotFound { rule_id: String },
     #[error("Failed to invoke report lambda")]
     LambdaInvocationFailed,
+    #[error("Flow config not found: {flow_config_id}")]
+    FlowConfigNotFound { flow_config_id: String },
 }
 
 impl ErrorSwitch<ApiErrorResponse> for ReportError {
@@ -42,6 +44,9 @@ impl ErrorSwitch<ApiErrorResponse> for ReportError {
                 self.to_string(),
                 None,
             )),
+            Self::FlowConfigNotFound { .. } => {
+                ApiErrorResponse::NotFound(ApiError::new("RP", 1806, self.to_string(), None))
+            }
         }
     }
 }
