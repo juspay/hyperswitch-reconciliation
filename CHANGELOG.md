@@ -4,6 +4,20 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.11.0
+
+### Features
+
+- **reporting:** Add reporting service binary scaffold ([#57](https://github.com/juspay/hyperswitch-reconciliation/pull/57)) ([`c680d33`](https://github.com/juspay/hyperswitch-reconciliation/commit/c680d337ef140031c2801cd13d406c08bd291cd2))
+
+### Refactors
+
+- **reporting:** Make flow_config anchor to flows report ([#79](https://github.com/juspay/hyperswitch-reconciliation/pull/79)) ([`fba4ba2`](https://github.com/juspay/hyperswitch-reconciliation/commit/fba4ba2981840873ea0f83fba90df7bb6413d7c6))
+
+**Full Changelog:** [`2026.12.10.1...2026.12.11.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.10.1...2026.12.11.0)
+
+- - -
+
 ## 2026.12.10.1
 
 ### Performance
