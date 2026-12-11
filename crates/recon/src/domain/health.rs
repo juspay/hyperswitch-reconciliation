@@ -46,7 +46,7 @@ pub async fn check(
                     Err(Report::new(HealthCheckError::ProcessorNotAlive))
                 }
             }
-            HealthComponent::FlowProcessor => {
+            ReconHealthComponent::FlowProcessor => {
                 if state.flow_processor_status.receiver_count() > 0 {
                     Ok(())
                 } else {
