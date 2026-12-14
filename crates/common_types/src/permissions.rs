@@ -11,6 +11,8 @@ generate_permissions! {
         ReconLinking:        { scopes: [Read, Write], entities: [Profile] },
         ReconFlow:           { scopes: [Read, Write], entities: [Profile] },
         ReconApiKey:         { scopes: [Read, Write], entities: [Merchant] },
+        ReconAccount:        { scopes: [Read, Write], entities: [Profile] },
+        ReconAudit:          { scopes: [Read], entities: [Profile] },
         Account:             { scopes: [Read, Write], entities: [Profile, Merchant] },
     ]
 }

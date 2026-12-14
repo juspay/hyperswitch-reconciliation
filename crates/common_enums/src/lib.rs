@@ -1,6 +1,7 @@
 pub mod enums;
 pub mod flow;
 pub mod linking;
+pub mod reporting;
 
 pub use enums::*;
 pub use flow::*;
