@@ -17,7 +17,7 @@ recon_interfaces = { path = "../recon_interfaces" }
 storage_impl = { path = "../storage_impl" }
 
 # Third party deps
-actix-web = "4.11.0"
+actix-web = { version = "4.18.2", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "unicode", "compat"] }
 async-trait = "0.1.92"
 clap = { version = "4.0", features = ["derive"] }
 config = "0.14"

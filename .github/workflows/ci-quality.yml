@@ -5,9 +5,7 @@ permissions:
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
+    branches: [main]
   merge_group:
     types:
       - checks_requested
@@ -72,7 +70,7 @@ jobs:
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'merge_group' }}
 
       - name: Run clippy
         shell: bash
