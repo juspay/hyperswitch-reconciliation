@@ -3,6 +3,7 @@ pub mod business_profile;
 pub mod encryption;
 pub mod encryption_handler;
 pub mod entry;
+pub mod entry_link;
 pub mod ingestion;
 pub mod merchant_account;
 pub mod recon_rule_account;

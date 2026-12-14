@@ -4,6 +4,60 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.11.0
+
+### Features
+
+- **reporting:** Add reporting service binary scaffold ([#57](https://github.com/juspay/hyperswitch-reconciliation/pull/57)) ([`c680d33`](https://github.com/juspay/hyperswitch-reconciliation/commit/c680d337ef140031c2801cd13d406c08bd291cd2))
+
+### Refactors
+
+- **reporting:** Make flow_config anchor to flows report ([#79](https://github.com/juspay/hyperswitch-reconciliation/pull/79)) ([`fba4ba2`](https://github.com/juspay/hyperswitch-reconciliation/commit/fba4ba2981840873ea0f83fba90df7bb6413d7c6))
+
+**Full Changelog:** [`2026.12.10.1...2026.12.11.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.10.1...2026.12.11.0)
+
+- - -
+
+## 2026.12.10.1
+
+### Performance
+
+- **staging-entry:** Index pending staging entries and resolve zizmor findings ([#78](https://github.com/juspay/hyperswitch-reconciliation/pull/78)) ([`2e4493e`](https://github.com/juspay/hyperswitch-reconciliation/commit/2e4493e62ee850660b19ca605c0ac6d5f6e93dec))
+
+**Full Changelog:** [`2026.12.10.0...2026.12.10.1`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.10.0...2026.12.10.1)
+
+- - -
+
+## 2026.12.10.0
+
+### Features
+
+- **flow-processor:** Separate profile processor status from linking ([#76](https://github.com/juspay/hyperswitch-reconciliation/pull/76)) ([`3296ea3`](https://github.com/juspay/hyperswitch-reconciliation/commit/3296ea3970e4ac551b8f50db8c2e3d583bd0c26a))
+
+**Full Changelog:** [`2026.12.09.1...2026.12.10.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.09.1...2026.12.10.0)
+
+- - -
+
+## 2026.12.09.1
+
+### Bug Fixes
+
+- **transaction-flow:** Make entry link flow fields non null ([#75](https://github.com/juspay/hyperswitch-reconciliation/pull/75)) ([`360b4f6`](https://github.com/juspay/hyperswitch-reconciliation/commit/360b4f6418aca22c76353dae3bf9f6b0d463a4eb))
+
+**Full Changelog:** [`2026.12.09.0...2026.12.09.1`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.09.0...2026.12.09.1)
+
+- - -
+
+## 2026.12.09.0
+
+### Features
+
+- **transaction-flow:** Add flow configs and the transaction flow processor ([#67](https://github.com/juspay/hyperswitch-reconciliation/pull/67)) ([`4b0a6a5`](https://github.com/juspay/hyperswitch-reconciliation/commit/4b0a6a5eccd94842af243cc6f49bbbebeed5e0fd))
+
+**Full Changelog:** [`2026.12.08.0...2026.12.09.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.08.0...2026.12.09.0)
+
+- - -
+
 ## 2026.12.08.0
 
 ### Bug Fixes

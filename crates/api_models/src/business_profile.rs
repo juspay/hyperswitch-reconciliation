@@ -1,4 +1,4 @@
-use common_enums::{LinkingProcessorStatus, ReconProcessorStatus};
+use common_enums::{FlowProcessorStatus, LinkingProcessorStatus, ReconProcessorStatus};
 use common_types::timezone::Timezone;
 use common_utils::crypto::EncryptableName;
 use common_utils::id_type::MerchantId;
@@ -41,4 +41,10 @@ pub struct ReconStatusResponse {
 pub struct LinkingStatusResponse {
     pub processor_status: LinkingProcessorStatus,
     pub pending_entries: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FlowStatusResponse {
+    pub processor_status: FlowProcessorStatus,
+    pub pending_entry_links: u64,
 }
