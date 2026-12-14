@@ -23,8 +23,8 @@ HTTP 200 means the asynchronous invocation was accepted, not that report generat
 <!-- AI-UPDATED: 2026-12-10 - Transaction-flow request renamed and payload extended -->
 - `TransactionReportFilters`/`ExceptionReportFilters`/`TransactionFlowReportRequest` and their Lambda payload counterparts are separate types per report kind. The transaction-flow one is a request, not filters, because it names a flow config rather than filtering by rule
 - The transaction-flow payload carries `profile_id`, `rule_id` (the flow config's anchor rule), `flow_config_id`, `max_legs`, `link_config_ids`, `start_time`, `end_time`, and `emails`. Recon resolves and validates the flow config so the Lambda only has to run the report query
-- Reports use their domain's Read permission rather than a separate `ReconReport` permission: transactions use `ProfileReconTransactionRead`, exceptions use `ProfileReconExceptionRead`, and transaction flows use `ProfileReconFlowRead`. `Read` (not `Write`) because triggering a report mutates nothing in recon - it reads existing rows and mails them out; the `POST` carries a filter body.
-- Register/grant `ProfileReconFlowRead` in Hyperswitch before deploying flow-report enforcement. Legacy transaction-read access alone no longer authorizes flow reports; existing custom roles need explicit flow grants.
+- Reports use their domain's Read permission rather than a separate `ReconReport` permission: transactions use `ProfileReconTransactionRead`, exceptions use `ProfileReconExceptionRead`, and transaction flows use `ProfileReconTransactionFlowRead`. `Read` (not `Write`) because triggering a report mutates nothing in recon - it reads existing rows and mails them out; the `POST` carries a filter body.
+- Register/grant `ProfileReconTransactionFlowRead` in Hyperswitch before deploying flow-report enforcement. Legacy transaction-read access alone no longer authorizes flow reports; existing custom roles need explicit transaction-flow data grants. Flow-config read access alone does not authorize data reports.
 
 ## Common Gotchas
 <!-- AI-UPDATED: 2026-11-02 - Transaction-flow request/config contract and aging clarification -->

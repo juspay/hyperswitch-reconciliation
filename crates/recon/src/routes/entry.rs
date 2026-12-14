@@ -105,7 +105,7 @@ pub async fn list_linked_entries(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconLinkingRead),
+        JwtAuth::basic(Permission::ProfileReconEntryLinkRead),
         &http_req,
         state,
         |state, auth| async move {
