@@ -260,7 +260,7 @@ async fn test_get_linkable_staging_entries_for_transaction() {
             "/recon_engine/{}/process",
             no_expectation_staging1.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -272,7 +272,7 @@ async fn test_get_linkable_staging_entries_for_transaction() {
             "/recon_engine/{}/process",
             no_expectation_staging2.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -284,7 +284,7 @@ async fn test_get_linkable_staging_entries_for_transaction() {
             "/recon_engine/{}/process",
             missing_unique_staging.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -295,7 +295,7 @@ async fn test_get_linkable_staging_entries_for_transaction() {
             "/recon_engine/{}/process",
             other_currency_staging.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -878,7 +878,7 @@ async fn test_manual_reconciliation_success() {
             "/recon_engine/{}/process",
             target_staging_entry.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 

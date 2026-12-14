@@ -9,7 +9,8 @@ use diesel_models::link_config::{LinkConfig, LinkConfigListFilter};
 use error_stack::ResultExt;
 
 use storage_impl::{
-    account::AccountInterface, link_config::LinkConfigInterface, recon_rule::ReconRuleInterface,
+    account::AccountReadInterface, link_config::LinkConfigReadInterface,
+    recon_rule::ReconRuleReadInterface,
 };
 
 use crate::{
@@ -149,6 +150,8 @@ pub trait LinkConfigExt {
 impl LinkConfigExt for LinkConfig {
     fn to_api_response(self) -> GetLinkConfigResponse {
         GetLinkConfigResponse {
+            name: self.name,
+            description: self.description,
             link_config_id: self.id,
             profile_id: self.profile_id,
             account_id: self.account_id,

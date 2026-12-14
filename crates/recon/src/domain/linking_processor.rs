@@ -5,7 +5,7 @@ use common_types::entry_linking::{
 };
 use common_types::metadata_schema::ProcessingModeProvider;
 use common_types::recon_rule::entry_field::EntryField;
-use common_utils::{encryption::Encryption, logging};
+use common_utils::encryption::Encryption;
 use diesel_models::search_entry_link_key::{SearchEntryLinkKey, SearchEntryLinkKeyNew};
 use diesel_models::{
     entry::{Entry as DieselEntry, EntryUpdate},
@@ -16,11 +16,13 @@ use masking::Secret;
 use recon_domain_models::{
     behaviour::ReverseConversion, entry::DomainEntry, transaction::DomainTransaction,
 };
+use recon_env::logging;
 use thiserror::Error;
 
 use storage_impl::{
-    metadata_schema::MetadataSchemaInterface, search_entry_link_key::SearchEntryLinkSearchCriteria,
-    transaction::TransactionInterface, transformation::TransformationConfigInterface,
+    metadata_schema::MetadataSchemaReadInterface,
+    search_entry_link_key::SearchEntryLinkSearchCriteria, transaction::TransactionReadInterface,
+    transformation::TransformationConfigReadInterface,
 };
 
 use crate::{
@@ -192,7 +194,7 @@ pub async fn process_linking_error_context(
 
     let conn = state
         .store
-        .get_connection()
+        .write_conn()
         .await
         .change_context(LinkingProcessorError::InternalServerError)?;
 

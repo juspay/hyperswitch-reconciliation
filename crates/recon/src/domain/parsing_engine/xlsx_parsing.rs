@@ -1,6 +1,6 @@
 use std::io::{BufReader, Cursor};
 
-use calamine::{Data, Reader, Xlsx};
+use calamine::{CellErrorType, Data, Reader, Xlsx};
 use common_types::transformation::{SheetSelection, XlsxParsingConfig, XlsxParsingConfigV1};
 
 use crate::domain::{
@@ -47,6 +47,29 @@ impl FileParser for XlsxParsingConfigV1 {
                 }
             },
         };
+        // Calamine 0.39 accepts additional error values instead of rejecting the sheet.
+        // Preserve the 0.38 XLSX contract, including errors outside mapped data cells.
+        if let Some(error) = range.cells().find_map(|(_, _, cell)| match cell {
+            Data::Error(error)
+                if !matches!(
+                    error,
+                    CellErrorType::Div0
+                        | CellErrorType::NA
+                        | CellErrorType::Name
+                        | CellErrorType::Null
+                        | CellErrorType::Num
+                        | CellErrorType::Ref
+                        | CellErrorType::Value
+                ) =>
+            {
+                Some(error)
+            }
+            _ => None,
+        }) {
+            return FileParsingOutcome::rejected(ParsingFailure::InvalidFormat {
+                details: format!("Unsupported cell error value '{error}'"),
+            });
+        }
         let (row_offset, column_offset) = range
             .start()
             .map(|(row, column)| {

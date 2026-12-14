@@ -1,0 +1,3 @@
+ALTER TABLE entry_link
+    ADD COLUMN IF NOT EXISTS flow_status VARCHAR(64),
+    ADD COLUMN IF NOT EXISTS flow_data JSONB;

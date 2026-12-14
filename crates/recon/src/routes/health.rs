@@ -1,5 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::health::{ComponentHealth, DeepHealthResponse};
+use common_enums::ReconHealthComponent;
 use utoipa::OpenApi;
 
 use super::AppState;
@@ -18,7 +19,11 @@ use crate::{
         get_health,
         get_deep_health,
     ),
-    components(schemas(DeepHealthResponse, ComponentHealth)),
+    components(schemas(
+        DeepHealthResponse<ReconHealthComponent>,
+        ComponentHealth<ReconHealthComponent>,
+        ReconHealthComponent,
+    )),
     tags(
         (name = "Health", description = "Health check endpoints"),
     ),
@@ -45,8 +50,8 @@ pub async fn get_health(state: web::Data<AppState>, http_req: HttpRequest) -> im
     path = "/health/deep",
     tag = "Health",
     responses(
-        (status = 200, description = "All dependencies are healthy", body = DeepHealthResponse),
-        (status = 503, description = "At least one dependency is unhealthy", body = DeepHealthResponse),
+        (status = 200, description = "All dependencies are healthy", body = DeepHealthResponse<ReconHealthComponent>),
+        (status = 503, description = "At least one dependency is unhealthy", body = DeepHealthResponse<ReconHealthComponent>),
     ),
 )]
 pub async fn get_deep_health(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {

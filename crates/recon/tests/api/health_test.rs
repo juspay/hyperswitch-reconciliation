@@ -1,5 +1,5 @@
 use api_models::health::DeepHealthResponse;
-use common_enums::HealthComponent;
+use common_enums::ReconHealthComponent;
 use strum::IntoEnumIterator;
 
 use crate::common::TestApp;
@@ -46,7 +46,7 @@ async fn deep_health_reports_each_component() {
     // Assert
     assert_eq!(response.status(), 200);
 
-    let body: DeepHealthResponse = response.json().await.unwrap();
-    assert_eq!(body.components.len(), HealthComponent::iter().count());
+    let body: DeepHealthResponse<ReconHealthComponent> = response.json().await.unwrap();
+    assert_eq!(body.components.len(), ReconHealthComponent::iter().count());
     assert!(body.is_healthy());
 }

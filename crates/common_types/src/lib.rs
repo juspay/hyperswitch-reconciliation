@@ -6,6 +6,7 @@ pub mod entry;
 pub mod entry_linking;
 pub mod errors;
 pub mod field_path_key;
+pub mod flow;
 pub mod ingestion;
 pub mod link_config;
 pub mod metadata_schema;

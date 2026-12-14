@@ -68,18 +68,12 @@ fn create_recon_rule_request(
             // OneToOne SingleSingle requires exactly one source and one target
             let source_account_id = match source_account_ids.as_slice() {
                 [source_account_id] => source_account_id,
-                _ => panic!(
-                    "OneToOneSingleSingle requires exactly 1 source account, got {}",
-                    source_account_ids.len()
-                ),
+                _ => panic!("OneToOneSingleSingle requires exactly 1 source account"),
             };
 
             let target_account_id = match target_account_ids.as_slice() {
                 [target_account_id] => target_account_id,
-                _ => panic!(
-                    "OneToOneSingleSingle requires exactly 1 target account, got {}",
-                    target_account_ids.len()
-                ),
+                _ => panic!("OneToOneSingleSingle requires exactly 1 target account"),
             };
 
             ReconStrategyApi::OneToOne(OneToOneStrategyApi::SingleSingle(OneToOneSingleSingleApi {
@@ -115,18 +109,12 @@ fn create_recon_rule_request(
             // OneToOne SingleMany also requires exactly one source and one target
             let source_account_id = match source_account_ids.as_slice() {
                 [source_account_id] => source_account_id,
-                _ => panic!(
-                    "OneToOneSingleMany requires exactly 1 source account, got {}",
-                    source_account_ids.len()
-                ),
+                _ => panic!("OneToOneSingleMany requires exactly 1 source account"),
             };
 
             let target_account_id = match target_account_ids.as_slice() {
                 [target_account_id] => target_account_id,
-                _ => panic!(
-                    "OneToOneSingleMany requires exactly 1 target account, got {}",
-                    target_account_ids.len()
-                ),
+                _ => panic!("OneToOneSingleMany requires exactly 1 target account"),
             };
 
             ReconStrategyApi::OneToOne(OneToOneStrategyApi::SingleMany(OneToOneSingleManyApi {
@@ -156,18 +144,12 @@ fn create_recon_rule_request(
         ReconRuleEngine::OneToOneManySingleV1(_) => {
             let source_account_id = match source_account_ids.as_slice() {
                 [source_account_id] => source_account_id,
-                _ => panic!(
-                    "OneToOneManySingle requires exactly 1 source account, got {}",
-                    source_account_ids.len()
-                ),
+                _ => panic!("OneToOneManySingle requires exactly 1 source account"),
             };
 
             let target_account_id = match target_account_ids.as_slice() {
                 [target_account_id] => target_account_id,
-                _ => panic!(
-                    "OneToOneManySingle requires exactly 1 target account, got {}",
-                    target_account_ids.len()
-                ),
+                _ => panic!("OneToOneManySingle requires exactly 1 target account"),
             };
 
             ReconStrategyApi::OneToOne(OneToOneStrategyApi::ManySingle(OneToOneManySingleApi {
@@ -210,18 +192,12 @@ fn create_recon_rule_request(
         ReconRuleEngine::OneToOneManyManyV1(_) => {
             let source_account_id = match source_account_ids.as_slice() {
                 [source_account_id] => source_account_id,
-                _ => panic!(
-                    "OneToOneManyMany requires exactly 1 source account, got {}",
-                    source_account_ids.len()
-                ),
+                _ => panic!("OneToOneManyMany requires exactly 1 source account"),
             };
 
             let target_account_id = match target_account_ids.as_slice() {
                 [target_account_id] => target_account_id,
-                _ => panic!(
-                    "OneToOneManyMany requires exactly 1 target account, got {}",
-                    target_account_ids.len()
-                ),
+                _ => panic!("OneToOneManyMany requires exactly 1 target account"),
             };
 
             ReconStrategyApi::OneToOne(OneToOneStrategyApi::ManyMany(OneToOneManyManyApi {
@@ -264,16 +240,11 @@ fn create_recon_rule_request(
             // OneToMany SingleSingle requires exactly one source and one target
             let source_account_id = match source_account_ids.as_slice() {
                 [source_account_id] => source_account_id,
-                _ => panic!(
-                    "OneToManySingleSingle requires exactly 1 source account, got {}",
-                    source_account_ids.len()
-                ),
+                _ => panic!("OneToManySingleSingle requires exactly 1 source account"),
             };
-            assert_ne!(
-                target_account_ids.len(),
-                0,
-                "OneToManySingleSingle requires at least 1 target account, got {}",
-                target_account_ids.len()
+            assert!(
+                !target_account_ids.is_empty(),
+                "OneToManySingleSingle requires at least 1 target account"
             );
 
             ReconStrategyApi::OneToMany(OneToManyStrategyApi::SingleSingle(
@@ -630,7 +601,7 @@ async fn process_transaction_uses_v2_all_trigger_when_all_conditions_match() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);
@@ -722,7 +693,7 @@ async fn process_transaction_uses_v2_any_trigger_when_any_condition_matches() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);
@@ -856,7 +827,7 @@ async fn process_transaction_prefers_highest_priority_among_v1_and_v2_matches() 
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process_response.status(), 200);
@@ -1681,11 +1652,10 @@ async fn update_recon_rule_strategy_success() {
         ReconStrategyApi::OneToOne(OneToOneStrategyApi::SingleSingle(s)) => {
             assert!(
                 matches!(s.source_account.trigger, Trigger::V2(_)),
-                "Expected Trigger::V2 after strategy update, got: {:?}",
-                s.source_account.trigger
+                "Expected Trigger::V2 after strategy update"
             );
         }
-        other => panic!("Expected OneToOne::SingleSingle, got: {:?}", other),
+        _ => panic!("Expected OneToOne::SingleSingle after strategy update"),
     }
 }
 
@@ -2382,7 +2352,7 @@ async fn multiple_rules_resilient_processing_one_rule_fails() {
 
     let process_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2437,7 +2407,7 @@ async fn multiple_rules_resilient_processing_one_rule_fails() {
             "/recon_engine/{}/process",
             staging_entry_confirmation.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2595,7 +2565,7 @@ async fn test_multiple_search_expectations() {
     // Process staging entry 1
     let process_1_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry_1.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2628,7 +2598,7 @@ async fn test_multiple_search_expectations() {
     // Process staging entry 2
     let process_2_response = client
         .post(&format!("/recon_engine/{}/process", staging_entry_2.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 
@@ -2681,7 +2651,7 @@ async fn test_multiple_search_expectations() {
             "/recon_engine/{}/process",
             staging_entry_target.id
         ))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
 

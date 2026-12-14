@@ -62,14 +62,14 @@ Example stored trigger value for either config side (the API omits `trigger_vers
 - Profile ownership does not prove rule/account compatibility: validation does not check that either rule uses the config's account or has the intended processing side. Config authors must align these with the entries that will be processed.
 - API triggers and identifiers omit the storage tags `trigger_version` and `link_search_version`; conversion adds the V1 wrappers. Empty composite keys return 400; duplicate fields are accepted. Trigger validation checks non-empty groups and conditions, without restricting condition values. API priority is `u8` (0-255), although responses/storage use `i16`.
 - Priority validation checks all configs for the same profile/account and excludes the config being updated, so retaining its own priority is valid. A detected conflict returns HTTP 400 `LC_1904`. The database unique index also enforces uniqueness; a write-time conflict after the precheck follows the storage-error path and returns 500.
-- **A multi-field PUT is not atomic.** Validation runs first, then separate writes apply rule IDs, triggers, identifier, priority, and active status, in that order. A later storage failure can leave earlier changes applied; processing can observe intermediate configurations.
+- **A multi-field PUT is not atomic.** Validation runs first, then separate writes apply name/description, rule IDs, triggers, identifier, priority, and active status, in that order. A later storage failure can leave earlier changes applied; processing can observe intermediate configurations.
 - Omitted fields are preserved; `{}` returns the existing config without changing `last_modified_at`. Updates do not rebuild keys/links or requeue entries, so changing identifiers or rules can leave historical keys based on the previous config semantics.
 
 ## Matching Keys and Direction
 
 - `LinkSearchIdentifier::V1` supports `Single` and `Composite` mappings between `transaction_field` and `confirmation_field`. Fields are extracted from the decrypted `DomainEntry`, including full metadata rather than only `exposed_metadata`.
 - Identifier extraction rejects missing fields and null, array, or object metadata values; empty strings are accepted, including individual composite components. Values are used without trimming.
-- The extracted value is hashed with SHA-256 for equality lookup and encrypted with the merchant encryptor for storage in `search_entry_link_key.hashed_value` / `encrypted_value`. `target_key` holds the field name(s); `entry_link` stores the entry pair and link status, with no key/value columns.
+- The extracted value is hashed with SHA-256 for equality lookup and encrypted with the merchant encryptor for storage in `search_entry_link_key.hashed_value` / `encrypted_value`. `target_key` holds the field name(s); `entry_link` stores the entry pair and link status, with no key/value columns, plus the flow processor's `flow_status` / `flow_data` ([flows](../flows/AGENT-NOTES.md)).
 - A stored key advertises the **opposite** side and its field name, while retaining the originating entry's rule ID. Lookup uses the arriving entry's own side and field name.
 - For example, transaction field `metadata.payment_id` mapped to confirmation field `metadata.reference`: a transaction entry stores `target_side = confirmation`, `target_key = metadata.reference`. A confirmation searches that same pair with its extracted reference value.
 - Lookup also requires the same `link_config_id`, hashed value, and compatible posted/non-posted key status. Account/profile scope comes through the selected config.
@@ -163,6 +163,9 @@ There are two deliberate error paths, following the recon engine's separation be
 
 ## Storage and Migration Gotchas
 
+<!-- AI-UPDATED: 2026-11-17 - Link-config details migration and column ordering -->
+- Migration `2026-11-06-100100` adds required `name` (`VARCHAR(255)`) and `description` (`TEXT`) without defaults or backfill; it assumes `link_config` is empty. Keep these fields at the end of the `Queryable` model: `just test` regenerates the Diesel schema from PostgreSQL's physical column order, where added columns are appended. Manually moving schema fields after `id` hides a model-order mismatch until the next migration run.
+
 <!-- AI-UPDATED: 2026-11-04 - Separate flat Diesel and hierarchical domain linking status -->
 - `entry.linking_status` uses `DieselEntryLinkingStatus`: Pending, Processed, and six `Failed<Reason>` variants. `DomainEntryLinkingStatus` uses `Failed(EntryLinkingFailureReason)` and serializes as status/sub_status. Conversions are total in both directions; messages and missing-field details stay in versioned JSONB `linking_data`.
 - Linking status/data remain separate from reconciliation status/data. `EntryUpdate::LinkingUpdate` derives domain status from data, then converts to Diesel status; never hand-write a generic `failed` value. The database failure strings are `failed_expected_entry`, `failed_internal_error`, `failed_no_transformation_config_found`, `failed_no_link_config_found`, `failed_missing_search_identifier_value`, and `failed_multiple_posted_links_found`.
@@ -206,4 +209,4 @@ Paths are relative to the repository root.
 - `crates/diesel_models/src/query/`: `entry.rs` selects pending entries; `link_config.rs`, `search_entry_link_key.rs`, and `entry_link.rs` provide config lookup and link persistence.
 - `crates/recon/tests/api/linking_processor.rs` and `link_config_test.rs`: API coverage for arrival order, provisional fan-out, posted candidate consumption, config isolation/selection, account-scoped priority uniqueness (including inactive configs and self-updates), empty-trigger rejection on both create and update, failure/retry, Expected-entry rejection, and config update constraints.
 
-Related domains: [transactions](../transactions/AGENT-NOTES.md), [recon rules](../recon-rules/AGENT-NOTES.md), [reconciliation](../reconciliation/INDEX.md).
+Related domains: [transactions](../transactions/AGENT-NOTES.md), [recon rules](../recon-rules/AGENT-NOTES.md), [reconciliation](../reconciliation/INDEX.md), [flows](../flows/AGENT-NOTES.md).

@@ -107,10 +107,10 @@ fn entry_on_account<'a>(
 
     let entry = matching
         .next()
-        .unwrap_or_else(|| panic!("no entry on account {account_id}"));
+        .unwrap_or_else(|| panic!("no entry found for the requested account"));
     assert!(
         matching.next().is_none(),
-        "expected exactly one entry on account {account_id}"
+        "expected exactly one entry for the requested account"
     );
 
     entry
@@ -127,7 +127,7 @@ fn entry_with_amount<'a>(
         .find(|entry| {
             entry.account_id == account_id && entry.amount.value == FloatMajorUnit::new(amount)
         })
-        .unwrap_or_else(|| panic!("no entry on account {account_id} with amount {amount}"))
+        .unwrap_or_else(|| panic!("no entry found for the requested account and amount"))
 }
 
 fn plaintext_metadata(entry: &GetEntryResponse) -> serde_json::Value {
@@ -330,7 +330,7 @@ async fn link_ready_staging_entry(
 
     let response = client
         .post(&format!("/recon_engine/{}/process", created.id))
-        .with_auth(token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(response.status(), 200);
@@ -1621,7 +1621,7 @@ async fn v2_validates_staging_entry_links() {
     .await;
     let process = client
         .post(&format!("/recon_engine/{}/process", missing_unique.id))
-        .with_auth(&token)
+        .with_admin_key()
         .send()
         .await;
     assert_eq!(process.status(), 200);

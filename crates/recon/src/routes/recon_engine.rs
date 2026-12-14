@@ -1,5 +1,4 @@
 use actix_web::{web, HttpRequest, Responder};
-use common_types::permissions::Permission;
 use utoipa::OpenApi;
 
 use api_models::recon_engine::{
@@ -8,10 +7,7 @@ use api_models::recon_engine::{
 
 use crate::{
     core,
-    services::{
-        api,
-        auth::{AdminApiAuth, JwtAuth},
-    },
+    services::{api, auth::AdminApiAuth},
 };
 
 use super::AppState;
@@ -42,26 +38,24 @@ pub struct ReconEngineApi;
     ),
     responses(
         (status = 200, description = "Staging entry processed successfully", body = ReconTriggerResponse),
-        (status = 401, description = "Unauthorized - Invalid or missing JWT token"),
-        (status = 404, description = "Staging entry not found or does not belong to authenticated user's profile"),
+        (status = 401, description = "Unauthorized - Invalid or missing admin API key"),
+        (status = 404, description = "Staging entry not found"),
         (status = 500, description = "Internal server error"),
     ),
-    security(("Bearer" = []))
+    security(("ApiKey" = []))
 )]
 pub async fn process_staging_entry(
     state: web::Data<AppState>,
     path: web::Path<String>,
     http_req: HttpRequest,
 ) -> impl Responder {
-    api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconTransactionWrite),
-        &http_req,
-        state,
-        |state, auth| async move {
-            let id = path.into_inner();
-            Box::pin(core::recon_engine::process_staging_entry(state, id, auth)).await
-        },
-    )
+    api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
+        Box::pin(core::recon_engine::process_staging_entry(
+            state,
+            path.into_inner(),
+        ))
+        .await
+    })
     .await
 }
 
@@ -74,29 +68,24 @@ pub async fn process_staging_entry(
     ),
     responses(
         (status = 200, description = "Staging entry force processed successfully", body = ReconTriggerResponse),
-        (status = 401, description = "Unauthorized - Invalid or missing JWT token"),
-        (status = 404, description = "Staging entry not found or does not belong to authenticated user's profile"),
+        (status = 401, description = "Unauthorized - Invalid or missing admin API key"),
+        (status = 404, description = "Staging entry not found"),
         (status = 500, description = "Internal server error"),
     ),
-    security(("Bearer" = []))
+    security(("ApiKey" = []))
 )]
 pub async fn process_duplicate_staging_entry(
     state: web::Data<AppState>,
     path: web::Path<String>,
     http_req: HttpRequest,
 ) -> impl Responder {
-    api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconTransactionWrite),
-        &http_req,
-        state,
-        |state, auth| async move {
-            let id = path.into_inner();
-            Box::pin(core::recon_engine::process_duplicate_staging_entry(
-                state, id, auth,
-            ))
-            .await
-        },
-    )
+    api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
+        Box::pin(core::recon_engine::process_duplicate_staging_entry(
+            state,
+            path.into_inner(),
+        ))
+        .await
+    })
     .await
 }
 

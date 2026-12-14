@@ -11,7 +11,8 @@ use common_utils::{auth::AuthContext, date_time};
 use diesel_models::staging_entry::StagingEntryOverviewRow;
 use error_stack::ResultExt;
 use storage_impl::{
-    account::AccountInterface, recon_rule::ReconRuleInterface, transaction::TransactionInterface,
+    account::AccountReadInterface, recon_rule::ReconRuleReadInterface,
+    transaction::TransactionReadInterface,
 };
 
 use crate::{
@@ -394,8 +395,7 @@ pub async fn get_staging_entries_overview(
                 account_id: account.id,
                 account_name: account.name,
                 account_type: account.balance_direction,
-                status_breakdown: status_breakdown.clone(),
-                detailed_status_breakdown: status_breakdown,
+                status_breakdown,
             })
         })
         .collect::<OverviewResult<_>>()?;
