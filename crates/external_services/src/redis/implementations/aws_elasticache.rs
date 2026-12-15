@@ -5,7 +5,7 @@ use error_stack::Report;
 use super::connection::{self, ConnectionSettings};
 use crate::redis::{
     config::AwsElastiCacheConfig,
-    interfaces::{RedisConnection, RedisError, RedisInterface},
+    interfaces::{RedisConnection, RedisConnectionError, RedisInterface},
 };
 
 type Result<T, E> = core::result::Result<T, Report<E>>;
@@ -17,7 +17,7 @@ pub struct AwsElastiCacheClient {
 }
 
 impl AwsElastiCacheClient {
-    pub async fn new(config: &AwsElastiCacheConfig) -> Result<Self, RedisError> {
+    pub async fn new(config: &AwsElastiCacheConfig) -> Result<Self, RedisConnectionError> {
         let connection = connection::connect(ConnectionSettings {
             host: &config.host,
             port: config.port,
@@ -34,7 +34,7 @@ impl AwsElastiCacheClient {
 }
 
 impl RedisInterface for AwsElastiCacheClient {
-    fn connection(&self) -> Result<RedisConnection, RedisError> {
+    fn connection(&self) -> Result<RedisConnection, RedisConnectionError> {
         Ok(self.connection.clone())
     }
 }

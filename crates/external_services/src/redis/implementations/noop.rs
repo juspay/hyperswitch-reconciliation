@@ -2,7 +2,7 @@
 
 use error_stack::Report;
 
-use crate::redis::interfaces::{RedisConnection, RedisError, RedisInterface};
+use crate::redis::interfaces::{RedisConnection, RedisConnectionError, RedisInterface};
 
 type Result<T, E> = core::result::Result<T, Report<E>>;
 
@@ -11,7 +11,7 @@ type Result<T, E> = core::result::Result<T, Report<E>>;
 pub struct NoopRedisClient;
 
 impl RedisInterface for NoopRedisClient {
-    fn connection(&self) -> Result<RedisConnection, RedisError> {
-        Err(Report::new(RedisError::NotConfigured))
+    fn connection(&self) -> Result<RedisConnection, RedisConnectionError> {
+        Err(Report::new(RedisConnectionError::NotConfigured))
     }
 }

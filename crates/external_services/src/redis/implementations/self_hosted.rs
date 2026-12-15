@@ -5,7 +5,7 @@ use error_stack::Report;
 use super::connection::{self, ConnectionSettings};
 use crate::redis::{
     config::SelfHostedRedisConfig,
-    interfaces::{RedisConnection, RedisError, RedisInterface},
+    interfaces::{RedisConnection, RedisConnectionError, RedisInterface},
 };
 
 type Result<T, E> = core::result::Result<T, Report<E>>;
@@ -17,7 +17,7 @@ pub struct SelfHostedRedisClient {
 }
 
 impl SelfHostedRedisClient {
-    pub async fn new(config: &SelfHostedRedisConfig) -> Result<Self, RedisError> {
+    pub async fn new(config: &SelfHostedRedisConfig) -> Result<Self, RedisConnectionError> {
         let connection = connection::connect(ConnectionSettings {
             host: &config.host,
             port: config.port,
@@ -33,7 +33,7 @@ impl SelfHostedRedisClient {
 }
 
 impl RedisInterface for SelfHostedRedisClient {
-    fn connection(&self) -> Result<RedisConnection, RedisError> {
+    fn connection(&self) -> Result<RedisConnection, RedisConnectionError> {
         Ok(self.connection.clone())
     }
 }

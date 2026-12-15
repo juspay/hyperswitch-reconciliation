@@ -7,4 +7,4 @@ pub mod interfaces;
 
 pub use config::{AwsElastiCacheConfig, OciCacheConfig, RedisConfig, SelfHostedRedisConfig};
 pub use handlers::RedisHandler;
-pub use interfaces::{RedisConnection, RedisError, RedisInterface};
+pub use interfaces::{RedisConnection, RedisConnectionError, RedisInterface};

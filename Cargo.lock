@@ -5079,6 +5079,7 @@ dependencies = [
  "diesel",
  "diesel_models",
  "error-stack",
+ "external_services",
  "futures",
  "hyperswitch_masking",
  "recon_env",

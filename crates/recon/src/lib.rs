@@ -105,10 +105,16 @@ pub async fn initialize_server(
         .get_hash_key()
         .map_err(|e| format!("Invalid api_keys.hash_key: {e:?}"))?;
 
-    // Create database store
-    let store = storage_impl::Store::new(&config.database.get_inner().clone().into())
+    // Initialize the external client, then give the storage layer ownership of it.
+    let redis = RedisHandler::from_config(config.redis.get_inner())
         .await
-        .map_err(|e| format!("Failed to create database store: {e:?}"))?;
+        .map_err(|e| format!("Failed to create Redis client: {e:?}"))?;
+    let store = storage_impl::Store::new_with_redis(
+        &config.database.get_inner().clone().into(),
+        storage_impl::RedisStore::new(redis),
+    )
+    .await
+    .map_err(|e| format!("Failed to create database store: {e:?}"))?;
 
     // Create file storage handler
     let file_storage = FileStorageHandler::from_config(&config.file_storage)
@@ -155,11 +161,6 @@ pub async fn initialize_server(
     // Create HyperSwitch client
     let user_client = config.user_client.get_inner().get_user_client();
 
-    // Create Redis handler
-    let redis = RedisHandler::from_config(config.redis.get_inner())
-        .await
-        .map_err(|e| format!("Failed to create Redis client: {e:?}"))?;
-
     // Create app state
     let state = AppState {
         store,
@@ -174,7 +175,6 @@ pub async fn initialize_server(
         encryption_client,
         user_client,
         api_key_hash_key,
-        redis,
     };
 
     tokio::spawn(core::recon_engine::recon_processor_v2(state.clone(), rx));

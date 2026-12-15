@@ -4,7 +4,7 @@ use ::redis::IntoConnectionInfo;
 use error_stack::{Report, ResultExt};
 use masking::{PeekInterface, Secret};
 
-use crate::redis::interfaces::{RedisConnection, RedisError};
+use crate::redis::interfaces::{RedisConnection, RedisConnectionError};
 
 type Result<T, E> = core::result::Result<T, Report<E>>;
 
@@ -20,7 +20,7 @@ pub(super) struct ConnectionSettings<'a> {
 
 pub(super) async fn connect(
     settings: ConnectionSettings<'_>,
-) -> Result<RedisConnection, RedisError> {
+) -> Result<RedisConnection, RedisConnectionError> {
     if settings.tls_enabled {
         // The `redis` crate takes the process-level rustls provider, and rustls cannot pick one
         // by itself here because both `aws-lc-rs` and `ring` are compiled in: without this the
@@ -31,13 +31,13 @@ pub(super) async fn connect(
     client(&settings)?
         .get_connection_manager()
         .await
-        .change_context(RedisError::ConnectionFailed)
+        .change_context(RedisConnectionError::ConnectionFailed)
 }
 
 /// Credentials are set on the settings, not in the URL, so they need no percent-encoding.
 fn connection_info(
     settings: &ConnectionSettings<'_>,
-) -> Result<::redis::ConnectionInfo, RedisError> {
+) -> Result<::redis::ConnectionInfo, RedisConnectionError> {
     let scheme = if settings.tls_enabled {
         "rediss"
     } else {
@@ -45,7 +45,7 @@ fn connection_info(
     };
     let connection_info = format!("{scheme}://{}:{}", settings.host, settings.port)
         .into_connection_info()
-        .change_context(RedisError::ConfigurationError)?;
+        .change_context(RedisConnectionError::ConfigurationError)?;
 
     let mut redis_settings = connection_info.redis_settings().clone();
     if let Some(username) = settings.username {
@@ -60,13 +60,13 @@ fn connection_info(
 
 /// With a CA certificate file configured, the server certificate is verified against it instead
 /// of the platform's trusted CA roots.
-fn client(settings: &ConnectionSettings<'_>) -> Result<::redis::Client, RedisError> {
+fn client(settings: &ConnectionSettings<'_>) -> Result<::redis::Client, RedisConnectionError> {
     let connection_info = connection_info(settings)?;
 
     match settings.tls_ca_certificate_path {
         Some(path) => {
             let root_cert = std::fs::read(path)
-                .change_context(RedisError::ConfigurationError)
+                .change_context(RedisConnectionError::ConfigurationError)
                 .attach_with(|| {
                     format!("Failed to read the Redis CA certificate file at `{path}`")
                 })?;
@@ -80,5 +80,5 @@ fn client(settings: &ConnectionSettings<'_>) -> Result<::redis::Client, RedisErr
         }
         None => ::redis::Client::open(connection_info),
     }
-    .change_context(RedisError::ConfigurationError)
+    .change_context(RedisConnectionError::ConfigurationError)
 }

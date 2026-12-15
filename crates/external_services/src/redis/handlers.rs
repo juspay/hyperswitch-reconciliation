@@ -7,7 +7,7 @@ use super::{
     implementations::{
         AwsElastiCacheClient, NoopRedisClient, OciCacheClient, SelfHostedRedisClient,
     },
-    interfaces::{RedisConnection, RedisError, RedisInterface},
+    interfaces::{RedisConnection, RedisConnectionError, RedisInterface},
 };
 
 type Result<T, E> = core::result::Result<T, error_stack::Report<E>>;
@@ -18,12 +18,21 @@ pub struct RedisHandler {
     redis: Arc<dyn RedisInterface>,
 }
 
+impl Default for RedisHandler {
+    fn default() -> Self {
+        Self {
+            redis: Arc::new(NoopRedisClient),
+        }
+    }
+}
+
 impl RedisHandler {
     /// Creates a Redis handler from configuration. Connects eagerly, so a wrong host fails
     /// startup instead of the first command.
-    pub async fn from_config(config: &RedisConfig) -> Result<Self, RedisError> {
+    pub async fn from_config(config: &RedisConfig) -> Result<Self, RedisConnectionError> {
         config.validate().map_err(|validation_error| {
-            error_stack::Report::new(RedisError::ConfigurationError).attach(validation_error)
+            error_stack::Report::new(RedisConnectionError::ConfigurationError)
+                .attach(validation_error)
         })?;
 
         let redis: Arc<dyn RedisInterface> = match config {
@@ -41,7 +50,7 @@ impl RedisHandler {
     }
 
     /// A handle to run commands on the configured backend
-    pub fn connection(&self) -> Result<RedisConnection, RedisError> {
+    pub fn connection(&self) -> Result<RedisConnection, RedisConnectionError> {
         self.redis.connection()
     }
 }
@@ -84,6 +93,9 @@ mod tests {
             .await
             .unwrap();
         let error = handler.connection().err().unwrap();
-        assert_eq!(error.current_context(), &RedisError::NotConfigured);
+        assert_eq!(
+            error.current_context(),
+            &RedisConnectionError::NotConfigured
+        );
     }
 }

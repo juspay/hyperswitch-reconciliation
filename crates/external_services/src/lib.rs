@@ -27,7 +27,7 @@ pub use file_storage::{
     FileStorageConfig, FileStorageError, FileStorageHandler, FileStorageInterface,
 };
 pub use hyperswitch::HyperswitchConfig;
-pub use redis::{RedisConfig, RedisConnection, RedisError, RedisHandler, RedisInterface};
+pub use redis::{RedisConfig, RedisConnection, RedisConnectionError, RedisHandler, RedisInterface};
 pub use scheduler::{
     JobRequest, JobTrigger, SchedulerConfig, SchedulerError, SchedulerHandler, SchedulerInterface,
 };
