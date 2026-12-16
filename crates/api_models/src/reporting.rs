@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use common_types::date_time::{TimeRange, TimeRangeValidation};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -9,8 +7,6 @@ pub struct TransactionReportFilters {
     #[serde(flatten)]
     pub time_range: TimeRange,
     pub rule_id: String,
-    #[serde(default)]
-    pub emails: HashSet<String>,
 }
 
 impl TransactionReportFilters {
@@ -24,8 +20,6 @@ pub struct ExceptionReportFilters {
     #[serde(flatten)]
     pub time_range: TimeRange,
     pub rule_id: String,
-    #[serde(default)]
-    pub emails: HashSet<String>,
 }
 
 impl ExceptionReportFilters {
@@ -39,8 +33,6 @@ pub struct TransactionFlowReportRequest {
     #[serde(flatten)]
     pub time_range: TimeRange,
     pub flow_config_id: String,
-    #[serde(default)]
-    pub emails: HashSet<String>,
 }
 
 impl TransactionFlowReportRequest {
