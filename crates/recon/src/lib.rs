@@ -6,7 +6,8 @@ use actix_web::{
 };
 use common_enums::{FlowProcessorStatus, LinkingProcessorStatus, ReconProcessorStatus};
 use external_services::{
-    faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
+    faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
+    scheduler::SchedulerHandler,
 };
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
@@ -104,10 +105,16 @@ pub async fn initialize_server(
         .get_hash_key()
         .map_err(|e| format!("Invalid api_keys.hash_key: {e:?}"))?;
 
-    // Create database store
-    let store = storage_impl::Store::new(&config.database.get_inner().clone().into())
+    // Initialize the external client, then give the storage layer ownership of it.
+    let redis = RedisHandler::from_config(config.redis.get_inner())
         .await
-        .map_err(|e| format!("Failed to create database store: {e:?}"))?;
+        .map_err(|e| format!("Failed to create Redis client: {e:?}"))?;
+    let store = storage_impl::Store::new_with_redis(
+        &config.database.get_inner().clone().into(),
+        storage_impl::RedisStore::new(redis),
+    )
+    .await
+    .map_err(|e| format!("Failed to create database store: {e:?}"))?;
 
     // Create file storage handler
     let file_storage = FileStorageHandler::from_config(&config.file_storage)

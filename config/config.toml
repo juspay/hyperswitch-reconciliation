@@ -72,3 +72,6 @@ master_key = "IL8Pv59knVPvLme7p2Kxkkb3qv+drXhD3rzgkQ/qVoo="  # Base64 encoded 32
 # Choose between mock_user_client (mock data) or hyperswitch (actual HTTP calls)
 [user_client]
 client_mode = "mock_user_client"
+
+[redis]
+redis_backend = "noop" # Options: noop, aws_elasticache, oci_cache, self_hosted

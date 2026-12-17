@@ -26,6 +26,8 @@ tracing = { version = "0.1.41" }
 sha2 = "0.10"
 time = "0.3.41"
 oci_kms = { git = "https://github.com/juspay/hyperswitch.git", rev = "9986e5c0c201a20d2f7c06ae087d7b90fd2e899c" }
+redis = { version = "1.2.0", default-features = false, features = ["tokio-comp", "connection-manager", "tokio-rustls-comp"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 
 # AWS dependencies
 aws-config = "1.6.0"
