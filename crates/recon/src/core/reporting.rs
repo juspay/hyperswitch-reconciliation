@@ -5,7 +5,7 @@ use common_utils::{auth::AuthContext, date_time};
 use diesel_models::link_config::LinkConfigListFilter;
 use error_stack::{Report, ResultExt};
 use external_services::user::interfaces::UserInterface;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use storage_impl::{
     flow_config::FlowConfigReadInterface, link_config::LinkConfigReadInterface,
     recon_rule::ReconRuleReadInterface,
@@ -57,18 +57,12 @@ pub async fn generate_transaction_report(
         .await
         .change_context(ReportError::InternalServerError)?
         .email;
-    let emails: HashSet<String> = filters
-        .emails
-        .into_iter()
-        .chain(vec![primary_email])
-        .collect();
-
     let payload = TransactionReportLambdaPayload {
         profile_id: auth.profile_id,
         rule_id: filters.rule_id,
         start_time: filters.time_range.start_time,
         end_time: filters.time_range.end_time.unwrap_or_else(date_time::now),
-        emails: emails.into_iter().collect(),
+        emails: vec![primary_email],
         aging_less_than: missing_before,
     };
     let payload_bytes =
@@ -120,18 +114,12 @@ pub async fn generate_exception_report(
         .await
         .change_context(ReportError::InternalServerError)?
         .email;
-    let emails: HashSet<String> = filters
-        .emails
-        .into_iter()
-        .chain(vec![primary_email])
-        .collect();
-
     let payload = ExceptionReportLambdaPayload {
         profile_id: auth.profile_id,
         rule_id: filters.rule_id,
         start_time: filters.time_range.start_time,
         end_time: filters.time_range.end_time.unwrap_or_else(date_time::now),
-        emails: emails.into_iter().collect(),
+        emails: vec![primary_email],
         aging_less_than: missing_before,
     };
     let payload_bytes =
@@ -208,12 +196,6 @@ pub async fn generate_transaction_flow_report(
         .await
         .change_context(ReportError::InternalServerError)?
         .email;
-    let emails: HashSet<String> = request
-        .emails
-        .into_iter()
-        .chain(vec![primary_email])
-        .collect();
-
     let payload = TransactionFlowReportLambdaPayload {
         profile_id: auth.profile_id,
         link_config_ids: flow_config.config_data.link_config_ids(),
@@ -222,7 +204,7 @@ pub async fn generate_transaction_flow_report(
         max_legs,
         start_time: request.time_range.start_time,
         end_time: request.time_range.end_time.unwrap_or_else(date_time::now),
-        emails: emails.into_iter().collect(),
+        emails: vec![primary_email],
     };
     let payload_bytes =
         serde_json::to_vec(&payload).change_context(ReportError::PayloadSerializationFailed)?;
