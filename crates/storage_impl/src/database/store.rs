@@ -46,7 +46,7 @@ struct CappedText(String);
 
 impl std::fmt::Write for CappedText {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        if self.0.len() > 220 {
+        if self.0.len() > 6000 {
             return Err(std::fmt::Error);
         }
         self.0.push_str(s);
@@ -58,7 +58,8 @@ fn statement_shape(query: &dyn std::fmt::Display) -> String {
     use std::fmt::Write;
     let mut text = CappedText(String::new());
     let _ = write!(text, "{query}");
-    let sql = text.0.split("-- binds").next().unwrap_or("").trim();
+    let sql = without_column_lists(text.0.split("-- binds").next().unwrap_or("").trim());
+    let sql = sql.as_str();
     let mut shape = String::with_capacity(sql.len());
     let mut chars = sql.chars().peekable();
     while let Some(c) = chars.next() {
@@ -71,7 +72,17 @@ fn statement_shape(query: &dyn std::fmt::Display) -> String {
             shape.push(c);
         }
     }
-    shape.chars().take(160).collect()
+    shape.chars().take(260).collect()
+}
+
+/// `SELECT <columns> FROM t WHERE ...` becomes `SELECT * FROM t WHERE ...`, and a RETURNING list is
+/// dropped, so statements on one table differ by their WHERE clause.
+fn without_column_lists(sql: &str) -> String {
+    let sql = sql.split(" RETURNING ").next().unwrap_or(sql);
+    match (sql.strip_prefix("SELECT "), sql.find(" FROM ")) {
+        (Some(_), Some(from)) => format!("SELECT *{}", &sql[from..]),
+        _ => sql.to_string(),
+    }
 }
 
 impl diesel::connection::Instrumentation for SqlProbe {
@@ -103,6 +114,7 @@ pub(crate) async fn diesel_make_pg_pool(database: &Database) -> StorageResult<Pg
     let manager =
         async_bb8_diesel::ConnectionManager::<PgConnection>::new(database.get_database_url());
     bb8::Pool::builder()
+        .test_on_check_out(false)
         .build(manager)
         .await
         .map_err(Report::new)
