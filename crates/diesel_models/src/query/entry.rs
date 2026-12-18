@@ -302,15 +302,64 @@ fn balance_delta_of(effect: BalanceEffect) -> BalanceDelta {
     }
 }
 
+/// Balance deltas of one database transaction per account, written once before it commits.
+#[derive(Default)]
+pub struct PendingBalances(std::sync::Mutex<std::collections::BTreeMap<String, BalanceDelta>>);
+
+impl PendingBalances {
+    fn add(&self, account_id: &str, delta: BalanceDelta) {
+        let mut deltas = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let total = match deltas.remove(account_id) {
+            Some(total) => total.plus(delta),
+            None => delta,
+        };
+        deltas.insert(account_id.to_owned(), total);
+    }
+
+    fn take(&self) -> std::collections::BTreeMap<String, BalanceDelta> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+}
+
+/// Accounts in id order, the same order for every transaction, so two transactions never wait on
+/// each other's account rows in opposite orders.
+pub(crate) async fn write_pending_balances(
+    conn: &crate::PgPooledConn,
+    pending: &PendingBalances,
+) -> Result<(), diesel::result::Error> {
+    for (account_id, deltas) in pending.take() {
+        update_account_row(conn, &account_id, deltas).await?;
+    }
+    Ok(())
+}
+
 async fn apply_balance_delta(
     conn: &impl WriteConnection,
     account_id: &str,
     deltas: BalanceDelta,
 ) -> StorageResult<()> {
-    let account_filter = account::table.filter(account::dsl::id.eq(account_id.to_owned()));
-
+    if let Some(pending) = conn.pending_balances() {
+        pending.add(account_id, deltas);
+        return Ok(());
+    }
     generics::db_metrics::track_database_call::<account::table, _, _>(
-        diesel::update(account_filter)
+        update_account_row(conn.inner(), account_id, deltas),
+        generics::db_metrics::DatabaseOperation::Update,
+    )
+    .await
+    .change_context(DatabaseError::Others)
+    .attach("Error updating account balances")?;
+
+    Ok(())
+}
+
+async fn update_account_row(
+    conn: &crate::PgPooledConn,
+    account_id: &str,
+    deltas: BalanceDelta,
+) -> Result<usize, diesel::result::Error> {
+    let account_filter = account::table.filter(account::dsl::id.eq(account_id.to_owned()));
+    diesel::update(account_filter)
             .set((
                 account::dsl::pending_credits
                     .eq(account::dsl::pending_credits + deltas.pending_credits),
@@ -333,14 +382,8 @@ async fn apply_balance_delta(
                     .eq(account::dsl::matched_debits + deltas.matched_debits),
                 account::dsl::last_modified_at.eq(date_time::now()),
             ))
-            .execute_async(conn.inner()),
-        generics::db_metrics::DatabaseOperation::Update,
-    )
-    .await
-    .change_context(DatabaseError::Others)
-    .attach("Error updating account balances")?;
-
-    Ok(())
+            .execute_async(conn)
+            .await
 }
 
 impl EntryNew {

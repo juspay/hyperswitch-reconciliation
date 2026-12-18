@@ -4,7 +4,12 @@ use async_bb8_diesel::AsyncConnection;
 use async_trait::async_trait;
 use diesel::{result::Error as DieselError, PgConnection};
 
-use crate::PgPooledConn;
+use std::sync::Arc;
+
+use crate::{
+    query::entry::{write_pending_balances, PendingBalances},
+    PgPooledConn,
+};
 
 /// A connection checked out of the pool. It goes back to the pool when dropped.
 pub type PooledConn<'a> =
@@ -28,8 +33,14 @@ pub trait WriteConnection: ReadConnection {
         Fut: Future<Output = Result<R, E>> + Send,
     {
         self.inner()
-            .transaction_async(|conn| f(WriteConn(WriteInner::Owned(conn))))
+            .transaction_async(|conn| f(WriteConn::owned(conn, None)))
             .await
+    }
+
+    /// Where account balance deltas of the current database transaction are collected, if they
+    /// are written at its end rather than one UPDATE at a time.
+    fn pending_balances(&self) -> Option<&PendingBalances> {
+        None
     }
 }
 
@@ -43,7 +54,10 @@ impl<'a> ReadConn<'a> {
 }
 
 /// A connection for write queries. It can also read.
-pub struct WriteConn<'a>(WriteInner<'a>);
+pub struct WriteConn<'a> {
+    inner: WriteInner<'a>,
+    pending_balances: Option<Arc<PendingBalances>>,
+}
 
 // `Pooled` holds a guard borrowed from the pool. `Owned` holds the connection `transaction`
 // hands its closure by value.
@@ -54,7 +68,13 @@ enum WriteInner<'a> {
 
 impl<'a> WriteConn<'a> {
     pub fn new(conn: PooledConn<'a>) -> Self {
-        Self(WriteInner::Pooled(conn))
+        Self { inner: WriteInner::Pooled(conn), pending_balances: None }
+    }
+}
+
+impl WriteConn<'static> {
+    fn owned(conn: PgPooledConn, pending_balances: Option<Arc<PendingBalances>>) -> Self {
+        Self { inner: WriteInner::Owned(conn), pending_balances }
     }
 }
 
@@ -66,7 +86,7 @@ impl ReadConnection for ReadConn<'_> {
 
 impl ReadConnection for WriteConn<'_> {
     fn inner(&self) -> &PgPooledConn {
-        match &self.0 {
+        match &self.inner {
             WriteInner::Pooled(conn) => conn,
             WriteInner::Owned(conn) => conn,
         }
@@ -75,6 +95,10 @@ impl ReadConnection for WriteConn<'_> {
 
 #[async_trait]
 impl WriteConnection for WriteConn<'_> {
+    /// Account balance deltas are collected for the whole database transaction and written once
+    /// per account just before it commits (`write_pending_balances`), instead of one UPDATE per
+    /// change: the same few account rows were updated 3.2 times per staging entry.
+    ///
     /// Inside a transaction already, runs `f` on the same connection without a savepoint. Every
     /// caller propagates an error out of the outer transaction, which then rolls back, so the
     /// savepoint only added a SAVEPOINT and a RELEASE round trip (17% of recon's statements).
@@ -85,13 +109,26 @@ impl WriteConnection for WriteConn<'_> {
         F: FnOnce(WriteConn<'static>) -> Fut + Send,
         Fut: Future<Output = Result<R, E>> + Send,
     {
-        match &self.0 {
-            WriteInner::Owned(conn) => f(WriteConn(WriteInner::Owned(same_connection(conn)))).await,
+        match &self.inner {
+            WriteInner::Owned(conn) => {
+                f(WriteConn::owned(same_connection(conn), self.pending_balances.clone())).await
+            }
             WriteInner::Pooled(conn) => {
-                conn.transaction_async(|conn| f(WriteConn(WriteInner::Owned(conn))))
-                    .await
+                conn.transaction_async(|conn| async move {
+                    let pending_balances = Arc::new(PendingBalances::default());
+                    let result =
+                        f(WriteConn::owned(same_connection(&conn), Some(pending_balances.clone())))
+                            .await?;
+                    write_pending_balances(&conn, &pending_balances).await?;
+                    Ok(result)
+                })
+                .await
             }
         }
+    }
+
+    fn pending_balances(&self) -> Option<&PendingBalances> {
+        self.pending_balances.as_deref()
     }
 }
 
