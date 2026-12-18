@@ -147,14 +147,6 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
                         {
                             logging::error!("Failed to read the batch's confirmation entries: {:?}", e);
                         }
-                        if let Err(e) = crate::domain::flow_processor::edge_cache::read_upstream_edges_of_batch(
-                            &state,
-                            &entry_links,
-                        )
-                        .await
-                        {
-                            logging::error!("Failed to read the batch's upstream edges: {:?}", e);
-                        }
 
                         let futures: Vec<_> = entry_links
                             .into_iter()

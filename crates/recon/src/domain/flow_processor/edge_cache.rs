@@ -10,23 +10,17 @@
 //! no flow are marked processed together at the end of the batch. A link left pending by a crash
 //! is processed again, which changes nothing.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Mutex,
-};
+use std::{collections::HashMap, sync::Mutex};
 
-use common_types::flow::{EntryLinkFlowData, EntryLinkFlowDataV1, ListFlowConfigsFilters};
+use common_types::flow::{EntryLinkFlowData, EntryLinkFlowDataV1};
 use diesel_models::{
     entry::Entry,
     entry_link::{EntryLink, EntryLinkUpdate, TransactionEdgeRow, WalkDirection},
     StorageResult,
 };
-use storage_impl::{
-    entry::EntryReadInterface, entry_link::EntryLinkReadInterface,
-    flow_config::FlowConfigReadInterface,
-};
+use storage_impl::{entry::EntryReadInterface, entry_link::EntryLinkReadInterface};
 
-use crate::{domain::flow_processor::MAX_FLOW_DEPTH, routes::AppState};
+use crate::routes::AppState;
 
 static EDGES: Mutex<Option<HashMap<String, Vec<TransactionEdgeRow>>>> = Mutex::new(None);
 static CONFIRMATION_ENTRIES: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
@@ -148,49 +142,4 @@ pub async fn list_transaction_edges(
         .flatten()
         .cloned()
         .collect())
-}
-
-/// Walks upstream from the confirmation transactions of the whole batch at once, one edge query per
-/// depth for all links together, so each link's own walk to its anchors finds its edges cached.
-/// Call after `read_confirmation_entries`.
-pub async fn read_upstream_edges_of_batch(state: &AppState, entry_links: &[EntryLink]) -> StorageResult<()> {
-    let mut starts_by_profile: HashMap<String, HashSet<String>> = HashMap::new();
-    {
-        let entries = CONFIRMATION_ENTRIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        for entry_link in entry_links {
-            if let Some(entry) = entries.as_ref().and_then(|entries| entries.get(&entry_link.confirmation_entry_id)) {
-                starts_by_profile
-                    .entry(entry_link.profile_id.clone())
-                    .or_default()
-                    .insert(entry.logical_transaction_id.clone());
-            }
-        }
-    }
-
-    for (profile_id, starts) in starts_by_profile {
-        let flow_configs = state
-            .store
-            .list_flow_configs_by_profile_id(
-                &profile_id,
-                ListFlowConfigsFilters { is_active: Some(true), rule_id: None },
-            )
-            .await?;
-        for flow_config in flow_configs {
-            let link_config_ids = flow_config.config_data.link_config_ids();
-            let mut seen: HashSet<String> = starts.clone();
-            let mut frontier: Vec<String> = starts.iter().cloned().collect();
-            for _depth in 0..MAX_FLOW_DEPTH {
-                if frontier.is_empty() {
-                    break;
-                }
-                let edges = list_transaction_edges(state, &frontier, &link_config_ids, WalkDirection::Upstream).await?;
-                frontier = edges
-                    .into_iter()
-                    .map(|edge| edge.upstream_transaction_id)
-                    .filter(|transaction_id| seen.insert(transaction_id.clone()))
-                    .collect();
-            }
-        }
-    }
-    Ok(())
 }
