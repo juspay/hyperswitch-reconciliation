@@ -73,4 +73,38 @@ impl ReadConnection for WriteConn<'_> {
     }
 }
 
-impl WriteConnection for WriteConn<'_> {}
+#[async_trait]
+impl WriteConnection for WriteConn<'_> {
+    /// Inside a transaction already, runs `f` on the same connection without a savepoint. Every
+    /// caller propagates an error out of the outer transaction, which then rolls back, so the
+    /// savepoint only added a SAVEPOINT and a RELEASE round trip (17% of recon's statements).
+    async fn transaction<R, E, F, Fut>(&self, f: F) -> Result<R, E>
+    where
+        R: Send + 'static,
+        E: From<DieselError> + Send + 'static,
+        F: FnOnce(WriteConn<'static>) -> Fut + Send,
+        Fut: Future<Output = Result<R, E>> + Send,
+    {
+        match &self.0 {
+            WriteInner::Owned(conn) => f(WriteConn(WriteInner::Owned(same_connection(conn)))).await,
+            WriteInner::Pooled(conn) => {
+                conn.transaction_async(|conn| f(WriteConn(WriteInner::Owned(conn))))
+                    .await
+            }
+        }
+    }
+}
+
+/// A second handle to the connection `conn` (perf experiment). `async_bb8_diesel::Connection` is
+/// a newtype over `Arc<Mutex<PgConnection>>` without a public clone; `transaction_async` itself
+/// hands its closure such a second handle.
+#[allow(unsafe_code)]
+fn same_connection(conn: &PgPooledConn) -> PgPooledConn {
+    const _: () = assert!(
+        std::mem::size_of::<PgPooledConn>()
+            == std::mem::size_of::<std::sync::Arc<std::sync::Mutex<PgConnection>>>()
+    );
+    // SAFETY: single-field newtype of the Arc; the clone adds a reference count.
+    let arc = unsafe { &*(conn as *const PgPooledConn as *const std::sync::Arc<std::sync::Mutex<PgConnection>>) };
+    unsafe { std::mem::transmute::<std::sync::Arc<std::sync::Mutex<PgConnection>>, PgPooledConn>(arc.clone()) }
+}

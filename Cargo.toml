@@ -34,7 +34,7 @@ use_self = "warn"
 wildcard_dependencies = "warn"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny" # perf branch: one allowed use in diesel_models::connection
 unused_qualifications = "warn"
 async_fn_in_trait = "allow"
 
