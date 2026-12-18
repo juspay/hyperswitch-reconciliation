@@ -166,13 +166,13 @@ impl ReconEngine for OneToOneManyManyV1 {
     ) -> ProcessingResult<ReconPrepTransaction> {
         let source_account = state
             .store
-            .find_account_by_id(&self.source_account.account_id)
+            .find_account_configuration_by_id(&self.source_account.account_id)
             .await
             .change_context(ProcessingError::DatabaseError)?;
 
         let target_account = state
             .store
-            .find_account_by_id(&self.target_account.account_id)
+            .find_account_configuration_by_id(&self.target_account.account_id)
             .await
             .change_context(ProcessingError::DatabaseError)?;
 
@@ -205,7 +205,7 @@ impl ReconEngine for OneToOneManyManyV1 {
     ) -> ProcessingResult<ReconPrepConfirmation> {
         let target_account = state
             .store
-            .find_account_by_id(&staging_entry.account_id)
+            .find_account_configuration_by_id(&staging_entry.account_id)
             .await
             .change_context(ProcessingError::DatabaseError)?;
 

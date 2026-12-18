@@ -147,7 +147,7 @@ impl ReconEngine for OneToManySingleSingleV1 {
     ) -> ProcessingResult<ReconPrepTransaction> {
         let source_account = state
             .store
-            .find_account_by_id(&self.source_account.account_id)
+            .find_account_configuration_by_id(&self.source_account.account_id)
             .await
             .change_context(ProcessingError::DatabaseError)?;
 
@@ -181,7 +181,7 @@ impl ReconEngine for OneToManySingleSingleV1 {
             self.target_accounts
                 .get_rule_accounts()
                 .iter()
-                .map(|(acc, _)| state.store.find_account_by_id(acc)),
+                .map(|(acc, _)| state.store.find_account_configuration_by_id(acc)),
         )
         .await
         .change_context(ProcessingError::DatabaseError)?;

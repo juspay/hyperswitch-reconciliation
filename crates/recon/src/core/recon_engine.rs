@@ -93,7 +93,9 @@ pub async fn recon_processor_v2(
 ) {
     logging::info!("Recon processor task started");
 
-    const BATCH_SIZE: u16 = 1; // Keep 1 for now due to transaction/confirmation race safety
+    // The race this guarded against is concurrent processing; a batch is processed one entry
+    // after another in poll order, and processing never makes another staging entry pending.
+    const BATCH_SIZE: u16 = 50;
 
     loop {
         let current_status = *status.borrow_and_update();
@@ -163,8 +165,9 @@ pub async fn recon_processor_v2(
                             })
                             .collect();
 
-                        // Wait for all entries to complete
-                        futures::future::join_all(futures).await;
+                        for future in futures {
+                            future.await;
+                        }
                     }
                     Err(e) => {
                         logging::error!("Failed to list staging entries: {}", e);
