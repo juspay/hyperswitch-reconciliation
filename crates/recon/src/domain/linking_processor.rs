@@ -95,17 +95,13 @@ pub async fn process_entry_linking_core(
         &entry
     );
 
-    let transaction = timed("linking 2 find transaction", state
+    // Linking needs only the rule and the profile; the full transaction row carries `entry_ids`.
+    let domain_transaction = timed("linking 2 find transaction rule and profile", state
         .store
-        .find_transaction_by_transaction_id_and_version(
+        .find_rule_and_profile_by_transaction_id_and_version(
             &domain_entry.transaction_id,
             domain_entry.version,
         ))
-        .await
-        .change_context(LinkingProcessorError::InternalServerError)?;
-
-    let domain_transaction: DomainTransaction = timed("linking 3 decrypt transaction", transaction
-        .convert_back(&merchant_encryptor))
         .await
         .change_context(LinkingProcessorError::InternalServerError)?;
 

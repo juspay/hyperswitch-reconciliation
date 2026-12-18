@@ -107,7 +107,8 @@ pub async fn process_entry_link(
 pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowProcessorStatus>) {
     logging::info!("Flow processor task started");
 
-    const BATCH_SIZE: u16 = 1;
+    // One poll per batch; the batch runs one entry after another, in poll order, as before.
+    const BATCH_SIZE: u16 = 50;
     loop {
         let current_status = *status.borrow_and_update();
         match current_status {
@@ -154,7 +155,9 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
                             })
                             .collect();
 
-                        futures::future::join_all(futures).await;
+                        for future in futures {
+                            future.await;
+                        }
                     }
                     Err(e) => {
                         logging::error!(
@@ -166,6 +169,9 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
                 }
             }
             FlowProcessorStatus::Stopped => {
+                if recon_env::probe::has_data() {
+                    recon_env::probe::flush("flow processor (stopped)");
+                }
                 logging::info!("Flow processor is stopped, waiting for status change...");
 
                 if status.changed().await.is_err() {

@@ -116,7 +116,8 @@ pub async fn linking_processor(
 ) {
     logging::info!("Linking processor task started");
 
-    const BATCH_SIZE: u16 = 1;
+    // One poll per batch; the batch runs one entry after another, in poll order, as before.
+    const BATCH_SIZE: u16 = 50;
     loop {
         let current_status = *status.borrow_and_update();
         match current_status {
@@ -170,7 +171,9 @@ pub async fn linking_processor(
                             })
                             .collect();
 
-                        futures::future::join_all(futures).await;
+                        for future in futures {
+                            future.await;
+                        }
                     }
                     Err(e) => {
                         logging::error!("Failed to list entries pending to be linked: {}", e);
@@ -179,6 +182,9 @@ pub async fn linking_processor(
                 }
             }
             LinkingProcessorStatus::Stopped => {
+                if recon_env::probe::has_data() {
+                    recon_env::probe::flush("linking processor (stopped)");
+                }
                 logging::info!("Linking processor is stopped, waiting for status change...");
 
                 if status.changed().await.is_err() {

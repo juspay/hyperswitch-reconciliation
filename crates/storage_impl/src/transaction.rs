@@ -43,6 +43,12 @@ pub trait TransactionReadInterface {
         version: i32,
     ) -> StorageResult<Transaction>;
 
+    async fn find_rule_and_profile_by_transaction_id_and_version(
+        &self,
+        transaction_id: &str,
+        version: i32,
+    ) -> StorageResult<diesel_models::query::transaction::RuleAndProfile>;
+
     async fn find_latest_transaction_by_logical_id_and_profile_id(
         &self,
         transaction_id: &str,
@@ -149,6 +155,16 @@ impl TransactionReadInterface for Store {
     ) -> StorageResult<Transaction> {
         let conn = self.read_conn().await?;
         Transaction::find_by_transaction_id_and_version(&conn, transaction_id, version).await
+    }
+
+    async fn find_rule_and_profile_by_transaction_id_and_version(
+        &self,
+        transaction_id: &str,
+        version: i32,
+    ) -> StorageResult<diesel_models::query::transaction::RuleAndProfile> {
+        let conn = self.read_conn().await?;
+        Transaction::find_rule_and_profile_by_transaction_id_and_version(&conn, transaction_id, version)
+            .await
     }
 
     async fn find_latest_transaction_by_logical_id_and_profile_id(

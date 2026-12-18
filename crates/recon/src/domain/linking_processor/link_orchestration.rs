@@ -1,7 +1,8 @@
 use common_enums::EntryLinkSide;
 use diesel_models::link_config::LinkConfig;
 use error_stack::ResultExt;
-use recon_domain_models::{entry::DomainEntry, transaction::DomainTransaction};
+use diesel_models::query::transaction::RuleAndProfile;
+use recon_domain_models::entry::DomainEntry;
 
 use storage_impl::link_config::LinkConfigReadInterface;
 
@@ -20,7 +21,7 @@ pub struct LinkProcessingContext {
 pub async fn link_orchestration(
     state: &AppState,
     domain_entry: &DomainEntry,
-    domain_transaction: DomainTransaction,
+    domain_transaction: RuleAndProfile,
     entry_link_side: EntryLinkSide,
 ) -> LinkProcessingResult<LinkProcessingContext> {
     let active_link_configs = state
