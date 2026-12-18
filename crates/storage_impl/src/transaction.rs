@@ -365,45 +365,25 @@ impl TransactionWriteInterface for Store {
                 *e.current_context()
             })?;
 
-            // One entry at a time: each discard opens a savepoint, and running them concurrently on
-            // one connection nests one savepoint per entry. Large groups then exhaust the lock table.
-            for entry in &old_entries {
-                Entry::discard_entry_by_id(
-                    &connection_pool,
-                    &entry.id,
-                    EntryUpdate::DiscardUpdate {
-                        original_data: entry.data.clone(),
-                    }
-                    .into(),
-                )
+            Entry::discard_entries(&connection_pool, &old_entries)
                 .await
                 .map_err(|e| {
                     logging::error!(
-                        "Failed to archive entry {} for transaction {}: {:?}",
-                        entry.id,
+                        "Failed to archive entries for transaction {}: {:?}",
                         transaction.transaction_id,
                         e
                     );
                     *e.current_context()
                 })?;
-            }
 
-            // Archive search duplicates of the old entries
-            future::try_join_all(old_entries.iter().filter_map(|entry| {
-                entry
-                    .primary_staging_entry_id
-                    .as_ref()
-                    .map(|staging_entry_id| {
-                        SearchDuplicate::update_by_primary_staging_entry_id(
-                            &connection_pool,
-                            staging_entry_id,
-                            SearchDuplicateUpdate::StatusUpdate {
-                                status: SearchDuplicateStatus::Archived,
-                            }
-                            .into(),
-                        )
-                    })
-            }))
+            SearchDuplicate::set_status_by_primary_staging_entry_ids(
+                &connection_pool,
+                old_entries
+                    .iter()
+                    .filter_map(|entry| entry.primary_staging_entry_id.clone())
+                    .collect(),
+                SearchDuplicateStatus::Archived,
+            )
             .await
             .map_err(|e| {
                 logging::error!("Failed to archive search duplicates for transaction: {e:?}");

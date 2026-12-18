@@ -45,6 +45,21 @@ pub struct BalanceDelta {
 }
 
 impl BalanceDelta {
+    fn plus(self, other: Self) -> Self {
+        Self {
+            pending_credits: self.pending_credits + other.pending_credits,
+            pending_debits: self.pending_debits + other.pending_debits,
+            matched_credits: self.matched_credits + other.matched_credits,
+            matched_debits: self.matched_debits + other.matched_debits,
+            expected_credits: self.expected_credits + other.expected_credits,
+            expected_debits: self.expected_debits + other.expected_debits,
+            mismatched_credits: self.mismatched_credits + other.mismatched_credits,
+            mismatched_debits: self.mismatched_debits + other.mismatched_debits,
+            posted_credits: self.posted_credits + other.posted_credits,
+            posted_debits: self.posted_debits + other.posted_debits,
+        }
+    }
+
     pub fn negative(self) -> Self {
         Self {
             pending_credits: -self.pending_credits,
@@ -241,10 +256,33 @@ async fn update_account_balance(
     account_id: &str,
     effect: BalanceEffect,
 ) -> StorageResult<()> {
-    let account_filter = account::table.filter(account::dsl::id.eq(account_id.to_owned()));
+    apply_balance_delta(conn, account_id, balance_delta_of(effect)).await
+}
 
-    // Calculate deltas based on the effect
-    let deltas = match effect {
+/// One balance update per account for a set of entries. The totals are the same as one update per
+/// entry; repeated updates of one account row inside a transaction get slower with every update.
+pub async fn apply_balance_effects(
+    conn: &impl WriteConnection,
+    effects: impl IntoIterator<Item = (String, BalanceEffect)>,
+) -> StorageResult<()> {
+    let mut delta_per_account: std::collections::BTreeMap<String, BalanceDelta> =
+        std::collections::BTreeMap::new();
+    for (account_id, effect) in effects {
+        let delta = balance_delta_of(effect);
+        let total = match delta_per_account.remove(&account_id) {
+            Some(total) => total.plus(delta),
+            None => delta,
+        };
+        delta_per_account.insert(account_id, total);
+    }
+    for (account_id, delta) in delta_per_account {
+        apply_balance_delta(conn, &account_id, delta).await?;
+    }
+    Ok(())
+}
+
+fn balance_delta_of(effect: BalanceEffect) -> BalanceDelta {
+    match effect {
         BalanceEffect::ApplyEntry {
             entry_type,
             status,
@@ -261,7 +299,15 @@ async fn update_account_balance(
             let amount_i64 = amount.get_amount_as_i64();
             calculate_balance_deltas(amount_i64, entry_type, original_status).negative()
         }
-    };
+    }
+}
+
+async fn apply_balance_delta(
+    conn: &impl WriteConnection,
+    account_id: &str,
+    deltas: BalanceDelta,
+) -> StorageResult<()> {
+    let account_filter = account::table.filter(account::dsl::id.eq(account_id.to_owned()));
 
     generics::db_metrics::track_database_call::<account::table, _, _>(
         diesel::update(account_filter)
@@ -395,22 +441,18 @@ impl EntryNew {
                 inserted_entries.extend(rows);
             }
 
-            // Update account balance for each inserted entry using parallel processing
-            future::try_join_all(
-                entries
-                    .iter()
-                    .map(|entry| {
-                        update_account_balance(
-                            &conn,
-                            &entry.account_id,
-                            BalanceEffect::ApplyEntry {
-                                entry_type: entry.balance_direction,
-                                status: entry.status,
-                                amount: entry.amount,
-                            },
-                        )
-                    })
-                    .collect::<Vec<_>>(),
+            apply_balance_effects(
+                &conn,
+                entries.iter().map(|entry| {
+                    (
+                        entry.account_id.clone(),
+                        BalanceEffect::ApplyEntry {
+                            entry_type: entry.balance_direction,
+                            status: entry.status,
+                            amount: entry.amount,
+                        },
+                    )
+                }),
             )
             .await
             .map_err(|e| {
@@ -418,30 +460,29 @@ impl EntryNew {
                 *e.current_context()
             })?;
 
-            // Reactivate search duplicates
-            future::try_join_all(entries.iter().filter_map(|entry| {
-                entry
-                    .primary_staging_entry_id
-                    .as_ref()
-                    .map(|staging_entry_id| {
-                        let status = match entry.status {
-                            EntryStatus::Void | EntryStatus::Archived => SearchDuplicateStatus::Archived,
-                            EntryStatus::Expected | EntryStatus::Posted | EntryStatus::Matched | EntryStatus::Mismatched | EntryStatus::Pending => SearchDuplicateStatus::Active
-                        };
-                        SearchDuplicate::update_by_primary_staging_entry_id(
-                            &conn,
-                            staging_entry_id,
-                            SearchDuplicateUpdate::StatusUpdate {
-                                status,
-                            }.into(),
-                        )
-                    })
-            }))
-            .await
-            .map_err(|e| {
-                logging::error!("Error updating search duplicates for batch insert: {:?}", e);
-                *e.current_context()
-            })?;
+            // Reactivate search duplicates, one statement per resulting status
+            let mut ids_per_status: Vec<(SearchDuplicateStatus, Vec<String>)> = Vec::new();
+            for entry in &entries {
+                let Some(staging_entry_id) = entry.primary_staging_entry_id.clone() else {
+                    continue;
+                };
+                let status = match entry.status {
+                    EntryStatus::Void | EntryStatus::Archived => SearchDuplicateStatus::Archived,
+                    EntryStatus::Expected | EntryStatus::Posted | EntryStatus::Matched | EntryStatus::Mismatched | EntryStatus::Pending => SearchDuplicateStatus::Active
+                };
+                match ids_per_status.iter_mut().find(|(known, _)| *known == status) {
+                    Some((_, ids)) => ids.push(staging_entry_id),
+                    None => ids_per_status.push((status, vec![staging_entry_id])),
+                }
+            }
+            for (status, ids) in ids_per_status {
+                SearchDuplicate::set_status_by_primary_staging_entry_ids(&conn, ids, status)
+                    .await
+                    .map_err(|e| {
+                        logging::error!("Error updating search duplicates for batch insert: {:?}", e);
+                        *e.current_context()
+                    })?;
+            }
 
             Result::<_, DatabaseError>::Ok(inserted_entries)
         })
@@ -454,6 +495,75 @@ impl EntryNew {
 }
 
 impl Entry {
+    /// Archives entries the way `discard_entry_by_id` does, with one UPDATE per original status
+    /// and one balance update per account instead of a savepoint, an UPDATE and a balance update
+    /// per entry. Every entry must still be live, as before.
+    pub async fn discard_entries(
+        conn: &impl WriteConnection,
+        entries: &[Self],
+    ) -> StorageResult<Vec<Self>> {
+        let now = date_time::now();
+        let mut ids_per_status: Vec<(EntryStatus, Vec<String>)> = Vec::new();
+        for entry in entries {
+            let original_status: EntryStatus = (&entry.data).into();
+            match ids_per_status.iter_mut().find(|(known, _)| *known == original_status) {
+                Some((_, ids)) => ids.push(entry.id.clone()),
+                None => ids_per_status.push((original_status, vec![entry.id.clone()])),
+            }
+        }
+
+        let mut discarded: Vec<Self> = Vec::with_capacity(entries.len());
+        for (original_status, ids) in ids_per_status {
+            let rows: Vec<Self> = diesel::update(
+                dsl::entry
+                    .filter(dsl::id.eq_any(ids))
+                    .filter(dsl::status.ne(EntryStatus::Archived)),
+            )
+            .set((
+                dsl::status.eq(EntryStatus::Archived),
+                dsl::data.eq(common_types::entry::EntryData::V2(
+                    common_types::entry::EntryDataV2::Archived,
+                )),
+                dsl::discarded_at.eq(Some(now)),
+                dsl::discarded_status.eq(Some(original_status)),
+                dsl::discarded_data.eq(dsl::data.nullable()),
+                dsl::last_modified_at.eq(now),
+            ))
+            .get_results_async(conn.inner())
+            .await
+            .change_context(DatabaseError::Others)
+            .attach("Error while archiving entries")?;
+            discarded.extend(rows);
+        }
+
+        if discarded.len() != entries.len() {
+            return Err(error_stack::Report::new(DatabaseError::NotFound).attach(format!(
+                "Expected to archive {} entries, archived {}",
+                entries.len(),
+                discarded.len()
+            )));
+        }
+
+        apply_balance_effects(
+            conn,
+            discarded.iter().filter_map(|entry| {
+                entry.discarded_status.map(|original_status| {
+                    (
+                        entry.account_id.clone(),
+                        BalanceEffect::ArchiveEntry {
+                            entry_type: entry.balance_direction,
+                            original_status,
+                            amount: entry.amount,
+                        },
+                    )
+                })
+            }),
+        )
+        .await?;
+
+        Ok(discarded)
+    }
+
     pub async fn update_by_id(
         conn: &impl WriteConnection,
         entry_id: &str,

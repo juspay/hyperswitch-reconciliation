@@ -97,6 +97,37 @@ impl SearchDuplicate {
     }
 }
 
+impl SearchDuplicate {
+    /// Sets the status of the search duplicate of each staging entry version in one statement.
+    /// Like the one-at-a-time update, every id must match exactly one row.
+    pub async fn set_status_by_primary_staging_entry_ids(
+        conn: &impl WriteConnection,
+        primary_staging_entry_ids: Vec<String>,
+        status: SearchDuplicateStatus,
+    ) -> StorageResult<()> {
+        let mut ids = primary_staging_entry_ids;
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let expected = ids.len();
+        let update: SearchDuplicateUpdateInternal =
+            crate::search_duplicate::SearchDuplicateUpdate::StatusUpdate { status }.into();
+        let updated = diesel::update(dsl::search_duplicate.filter(dsl::primary_staging_entry_id.eq_any(ids)))
+            .set(update)
+            .execute_async(conn.inner())
+            .await
+            .change_context(errors::DatabaseError::Others)
+            .attach("Error while setting search duplicate statuses")?;
+        if updated != expected {
+            return Err(error_stack::Report::new(errors::DatabaseError::NotFound)
+                .attach(format!("Expected {expected} search duplicates, updated {updated}")));
+        }
+        Ok(())
+    }
+}
+
 impl SearchDuplicateNew {
     pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<SearchDuplicate> {
         generics::generic_insert(conn, self).await
