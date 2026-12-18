@@ -158,6 +158,31 @@ impl Transaction {
         .await
     }
 
+    /// The rule and profile of one transaction version, without reading its `entry_ids`, which
+    /// for a large many_single group is hundreds of kilobytes.
+    pub async fn find_rule_and_profile_by_transaction_id_and_version(
+        conn: &impl ReadConnection,
+        transaction_id: &str,
+        version: i32,
+    ) -> StorageResult<RuleAndProfile> {
+        let (rule_id, profile_id) = dsl::transaction
+            .filter(dsl::transaction_id.eq(transaction_id.to_owned()))
+            .filter(dsl::version.eq(version))
+            .select((dsl::rule_id, dsl::profile_id))
+            .get_result_async::<(String, String)>(conn.inner())
+            .await
+            .map_err(|error| match error {
+                diesel::result::Error::NotFound => {
+                    error_stack::Report::new(errors::DatabaseError::NotFound)
+                }
+                _ => error_stack::Report::new(errors::DatabaseError::Others),
+            })
+            .attach_with(|| {
+                format!("Error while finding rule and profile of transaction {transaction_id} version {version}")
+            })?;
+        Ok(RuleAndProfile { rule_id, profile_id })
+    }
+
     pub async fn list_by_transaction_id(
         conn: &impl ReadConnection,
         transaction_id: &str,
@@ -252,7 +277,6 @@ impl Transaction {
             ),
         )
         .set((
-            dsl::entry_ids.eq(update.entry_ids),
             dsl::credit_amount.eq(update.credit_amount),
             dsl::debit_amount.eq(update.debit_amount),
             dsl::effective_at.eq(update.effective_at),
@@ -886,4 +910,9 @@ impl TransactionNew {
     pub async fn insert(self, conn: &impl WriteConnection) -> StorageResult<Transaction> {
         generics::generic_insert(conn, self).await
     }
+}
+
+pub struct RuleAndProfile {
+    pub rule_id: String,
+    pub profile_id: String,
 }

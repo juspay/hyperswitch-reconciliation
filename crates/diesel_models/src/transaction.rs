@@ -129,10 +129,10 @@ pub struct TransactionUpdateInternal {
     pub last_modified_at: PrimitiveDateTime,
 }
 
-/// Aggregate fields changed by a source-only append to an Expected transaction.
+/// Aggregate fields changed by a source-only append to an Expected transaction. `entry_ids` is
+/// deliberately not among them: rewriting the whole array made every append O(group size).
 #[derive(Debug)]
 pub struct ExpectedSourceAppendUpdateInternal {
-    pub entry_ids: Vec<String>,
     pub credit_amount: MinorUnit,
     pub debit_amount: MinorUnit,
     pub effective_at: PrimitiveDateTime,

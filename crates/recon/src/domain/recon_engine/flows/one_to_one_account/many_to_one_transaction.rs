@@ -397,9 +397,13 @@ impl ReconEngine for OneToOneManySingleV1 {
                 "Failed to convert diesel transaction to domain transaction".to_string(),
             ))?;
 
+        // Source appends do not maintain `entry_ids`, so the version's entries are the source of truth.
         let diesel_old_entries = state
             .store
-            .list_entries_by_ids(old_domain_transaction.entry_id.clone())
+            .list_entries_by_transaction_id_and_version(
+                &old_domain_transaction.transaction_id,
+                Some(old_domain_transaction.version),
+            )
             .await
             .change_context(ProcessingError::DatabaseError)?;
 
@@ -1307,15 +1311,7 @@ impl ReconEngineIncrementalTransactionInterface for OneToOneManySingleV1 {
             last_modified_at: now,
         };
 
-        let new_entry_ids = old_domain_transaction
-            .entry_id
-            .iter()
-            .cloned()
-            .chain(vec![new_entry.id.clone()])
-            .collect();
-
         let transaction_update_data = ExpectedSourceAppendUpdateInternal {
-            entry_ids: new_entry_ids,
             credit_amount: new_credit_amount,
             debit_amount: new_debit_amount,
             effective_at: std::cmp::min(
@@ -1538,9 +1534,13 @@ impl ReconEngineSearchGroupInterface for OneToOneManySingleV1 {
                 "Failed to convert diesel transaction to domain transaction".to_string(),
             ))?;
 
+        // Source appends do not maintain `entry_ids`, so the version's entries are the source of truth.
         let diesel_old_entries = state
             .store
-            .list_entries_by_ids(old_domain_transaction.entry_id.clone())
+            .list_entries_by_transaction_id_and_version(
+                &old_domain_transaction.transaction_id,
+                Some(old_domain_transaction.version),
+            )
             .await
             .change_context(ProcessingError::DatabaseError)?;
 
