@@ -69,11 +69,18 @@ impl LinkConfigReadInterface for Store {
         profile_id: &str,
         link_side: &EntryLinkSide,
     ) -> StorageResult<Vec<LinkConfig>> {
-        let conn = self.read_conn().await?;
-        LinkConfig::list_active_by_acc_rule_profile(
-            &conn, account_id, rule_id, profile_id, link_side,
-        )
-        .await
+        crate::config_cache::ACTIVE_LINK_CONFIGS
+            .get_or_load(
+                format!("{account_id}|{rule_id}|{profile_id}|{link_side:?}"),
+                async {
+                    let conn = self.read_conn().await?;
+                    LinkConfig::list_active_by_acc_rule_profile(
+                        &conn, account_id, rule_id, profile_id, link_side,
+                    )
+                    .await
+                },
+            )
+            .await
     }
 }
 
@@ -85,6 +92,7 @@ impl LinkConfigWriteInterface for Store {
         link_config_id: &str,
         update: LinkConfigUpdate,
     ) -> StorageResult<LinkConfig> {
+        crate::config_cache::ACTIVE_LINK_CONFIGS.clear();
         let conn = self.write_conn().await?;
         LinkConfig::update_by_profile_id_and_link_config_id(
             &conn,
@@ -96,6 +104,7 @@ impl LinkConfigWriteInterface for Store {
     }
 
     async fn insert_link_config(&self, link_config: LinkConfigNew) -> StorageResult<LinkConfig> {
+        crate::config_cache::ACTIVE_LINK_CONFIGS.clear();
         let conn = self.write_conn().await?;
         link_config.insert(&conn).await
     }

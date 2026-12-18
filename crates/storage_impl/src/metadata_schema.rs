@@ -58,8 +58,12 @@ impl MetadataSchemaReadInterface for Store {
         id: &str,
         profile_id: &str,
     ) -> StorageResult<MetadataSchema> {
-        let conn = self.read_conn().await?;
-        MetadataSchema::find_by_id_and_profile_id(&conn, id, profile_id).await
+        crate::config_cache::METADATA_SCHEMAS
+            .get_or_load(format!("{id}|{profile_id}"), async {
+                let conn = self.read_conn().await?;
+                MetadataSchema::find_by_id_and_profile_id(&conn, id, profile_id).await
+            })
+            .await
     }
 
     async fn list_metadata_schemas_by_ids_and_profile_id(
@@ -87,6 +91,8 @@ impl MetadataSchemaWriteInterface for Store {
         &self,
         metadata_schema: MetadataSchemaNew,
     ) -> StorageResult<MetadataSchema> {
+        crate::config_cache::METADATA_SCHEMAS.clear();
+        crate::config_cache::METADATA_SCHEMAS.clear();
         let conn = self.write_conn().await?;
         metadata_schema.insert(&conn).await
     }

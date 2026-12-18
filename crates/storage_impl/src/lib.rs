@@ -2,6 +2,7 @@ pub mod account;
 pub mod api_key;
 pub mod business_profile;
 pub mod config;
+pub mod config_cache;
 pub mod database;
 pub mod entry;
 pub mod entry_link;

@@ -110,8 +110,12 @@ impl TransformationConfigReadInterface for Store {
         id: &str,
         profile_id: &str,
     ) -> StorageResult<TransformationConfig> {
-        let conn = self.read_conn().await?;
-        TransformationConfig::find_by_id_and_profile_id(&conn, id, profile_id).await
+        crate::config_cache::TRANSFORMATION_CONFIGS
+            .get_or_load(format!("{id}|{profile_id}"), async {
+                let conn = self.read_conn().await?;
+                TransformationConfig::find_by_id_and_profile_id(&conn, id, profile_id).await
+            })
+            .await
     }
 
     async fn list_transformation_configs_by_ids_and_profile_id(
@@ -192,6 +196,7 @@ impl TransformationConfigWriteInterface for Store {
         id: &str,
         update: TransformationConfigUpdate,
     ) -> StorageResult<TransformationConfig> {
+        crate::config_cache::TRANSFORMATION_CONFIGS.clear();
         let conn = self.write_conn().await?;
         TransformationConfig::update_by_id(&conn, id, update.into()).await
     }
