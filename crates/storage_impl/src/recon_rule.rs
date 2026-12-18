@@ -80,14 +80,19 @@ impl ReconRuleReadInterface for Store {
         profile_id: &str,
         rule_ids: Vec<String>,
     ) -> StorageResult<Vec<ReconRule>> {
-        let conn = self.read_conn().await?;
-        ReconRule::list_by_rule_ids(&conn, profile_id, rule_ids).await
+        crate::config_cache::RECON_RULE_LISTS
+            .get_or_load(format!("{profile_id}|{rule_ids:?}"), async {
+            let conn = self.read_conn().await?;
+            ReconRule::list_by_rule_ids(&conn, profile_id, rule_ids).await
+            })
+            .await
     }
 }
 
 #[async_trait]
 impl ReconRuleWriteInterface for Store {
     async fn insert_recon_rule(&self, recon_rule: ReconRuleNew) -> StorageResult<ReconRule> {
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         recon_rule.insert(&conn).await
     }
@@ -97,6 +102,7 @@ impl ReconRuleWriteInterface for Store {
         recon_rule: ReconRuleNew,
         accounts: Vec<ReconRuleAccountNew>,
     ) -> StorageResult<(ReconRule, Vec<ReconRuleAccount>)> {
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
 
         conn.transaction(|connection_pool| async move {
@@ -128,6 +134,7 @@ impl ReconRuleWriteInterface for Store {
         rule_id: &str,
         recon_rule_update: ReconRuleUpdate,
     ) -> StorageResult<ReconRule> {
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         ReconRule::update_by_rule_id(&conn, rule_id, recon_rule_update.into()).await
     }

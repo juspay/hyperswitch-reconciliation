@@ -92,7 +92,7 @@ impl LinkConfigWriteInterface for Store {
         link_config_id: &str,
         update: LinkConfigUpdate,
     ) -> StorageResult<LinkConfig> {
-        crate::config_cache::ACTIVE_LINK_CONFIGS.clear();
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         LinkConfig::update_by_profile_id_and_link_config_id(
             &conn,
@@ -104,7 +104,7 @@ impl LinkConfigWriteInterface for Store {
     }
 
     async fn insert_link_config(&self, link_config: LinkConfigNew) -> StorageResult<LinkConfig> {
-        crate::config_cache::ACTIVE_LINK_CONFIGS.clear();
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         link_config.insert(&conn).await
     }

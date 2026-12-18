@@ -12,8 +12,9 @@ use std::{
 };
 
 use diesel_models::{
-    link_config::LinkConfig, metadata_schema::MetadataSchema,
-    transformation_config::TransformationConfig, StorageResult,
+    link_config::LinkConfig, metadata_schema::MetadataSchema, recon_rule::ReconRule,
+    recon_rule_account::ReconRuleAccount, transformation_config::TransformationConfig,
+    StorageResult,
 };
 
 const TIME_TO_LIVE: Duration = Duration::from_secs(30);
@@ -61,3 +62,19 @@ impl<T: Clone> ConfigCache<T> {
 pub static TRANSFORMATION_CONFIGS: ConfigCache<TransformationConfig> = ConfigCache::new();
 pub static METADATA_SCHEMAS: ConfigCache<MetadataSchema> = ConfigCache::new();
 pub static ACTIVE_LINK_CONFIGS: ConfigCache<Vec<LinkConfig>> = ConfigCache::new();
+pub static TRANSFORMATION_CONFIG_LISTS: ConfigCache<Vec<TransformationConfig>> = ConfigCache::new();
+pub static METADATA_SCHEMA_LISTS: ConfigCache<Vec<MetadataSchema>> = ConfigCache::new();
+pub static RECON_RULE_LISTS: ConfigCache<Vec<ReconRule>> = ConfigCache::new();
+pub static RECON_RULE_ACCOUNT_LISTS: ConfigCache<Vec<ReconRuleAccount>> = ConfigCache::new();
+
+/// Called by every write to a cached configuration table: configs refer to each other, so a write
+/// to one may change what a cached list of another means.
+pub fn clear_all() {
+    TRANSFORMATION_CONFIGS.clear();
+    METADATA_SCHEMAS.clear();
+    ACTIVE_LINK_CONFIGS.clear();
+    TRANSFORMATION_CONFIG_LISTS.clear();
+    METADATA_SCHEMA_LISTS.clear();
+    RECON_RULE_LISTS.clear();
+    RECON_RULE_ACCOUNT_LISTS.clear();
+}

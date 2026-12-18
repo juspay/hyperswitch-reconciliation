@@ -100,6 +100,7 @@ pub async fn process_entry_link(
         .into());
     }
 
+    crate::domain::flow_processor::edge_cache::forget_edges();
     let response = process_entry_link_core(&state, entry_link).await?;
     Ok(ApplicationResponse::json(response))
 }
@@ -108,7 +109,7 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
     logging::info!("Flow processor task started");
 
     // One poll per batch; the batch runs one entry after another, in poll order, as before.
-    const BATCH_SIZE: u16 = 50;
+    const BATCH_SIZE: u16 = 500;
     loop {
         let current_status = *status.borrow_and_update();
         match current_status {
@@ -130,6 +131,7 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
                     }
                     Ok(entry_links) => {
                         logging::info!("Found {} flow pending entry links", entry_links.len());
+                        crate::domain::flow_processor::edge_cache::forget_edges();
 
                         let futures: Vec<_> = entry_links
                             .into_iter()

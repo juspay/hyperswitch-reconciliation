@@ -18,6 +18,7 @@ use crate::{
     routes::AppState,
 };
 
+pub mod edge_cache;
 pub mod flow_orchestration;
 pub mod implementations;
 

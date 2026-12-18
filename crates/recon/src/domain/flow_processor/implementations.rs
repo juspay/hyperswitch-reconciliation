@@ -13,9 +13,7 @@ use diesel_models::{
 use error_stack::{Report, ResultExt};
 use recon_domain_models::entry_link::DomainEntryLink;
 use recon_env::logging;
-use storage_impl::{
-    entry_link::EntryLinkReadInterface, transaction_flow::TransactionFlowReadInterface,
-};
+use storage_impl::transaction_flow::TransactionFlowReadInterface;
 
 use crate::{
     domain::flow_processor::{
@@ -214,10 +212,13 @@ impl<'a> FlowGraph<'a> {
                 return Err(Report::new(FlowProcessingError::MaxFlowDepthExceeded));
             }
 
-            let edges = state
-                .store
-                .list_transaction_edges(&frontier, &self.link_config_ids, WalkDirection::Upstream)
-                .await
+            let edges = super::edge_cache::list_transaction_edges(
+                state,
+                &frontier,
+                &self.link_config_ids,
+                WalkDirection::Upstream,
+            )
+            .await
                 .change_context(FlowProcessingError::DatabaseError)?;
 
             let mut next_frontier = Vec::new();
@@ -280,10 +281,13 @@ impl<'a> FlowGraph<'a> {
                 return Err(Report::new(FlowProcessingError::MaxFlowDepthExceeded));
             }
 
-            let edges = state
-                .store
-                .list_transaction_edges(&frontier, &self.link_config_ids, WalkDirection::Downstream)
-                .await
+            let edges = super::edge_cache::list_transaction_edges(
+                state,
+                &frontier,
+                &self.link_config_ids,
+                WalkDirection::Downstream,
+            )
+            .await
                 .change_context(FlowProcessingError::DatabaseError)?;
 
             let mut next_frontier = Vec::new();

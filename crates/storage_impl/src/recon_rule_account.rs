@@ -31,8 +31,12 @@ impl ReconRuleAccountReadInterface for Store {
         account_id: &str,
         account_type: ReconRuleAccountType,
     ) -> StorageResult<Vec<ReconRuleAccount>> {
-        let conn = self.read_conn().await?;
-        ReconRuleAccount::list_by_account_id_and_account_type(&conn, account_id, account_type).await
+        crate::config_cache::RECON_RULE_ACCOUNT_LISTS
+            .get_or_load(format!("{account_id}|{account_type:?}"), async {
+            let conn = self.read_conn().await?;
+            ReconRuleAccount::list_by_account_id_and_account_type(&conn, account_id, account_type).await
+            })
+            .await
     }
 }
 
@@ -42,6 +46,7 @@ impl ReconRuleAccountWriteInterface for Store {
         &self,
         recon_rule_account: ReconRuleAccountNew,
     ) -> StorageResult<ReconRuleAccount> {
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         recon_rule_account.insert(&conn).await
     }

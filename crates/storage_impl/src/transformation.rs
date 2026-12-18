@@ -123,8 +123,12 @@ impl TransformationConfigReadInterface for Store {
         ids: Vec<String>,
         profile_id: &str,
     ) -> StorageResult<Vec<TransformationConfig>> {
-        let conn = self.read_conn().await?;
-        TransformationConfig::list_by_ids_and_profile_id(&conn, ids, profile_id).await
+        crate::config_cache::TRANSFORMATION_CONFIG_LISTS
+            .get_or_load(format!("{ids:?}|{profile_id}"), async {
+            let conn = self.read_conn().await?;
+            TransformationConfig::list_by_ids_and_profile_id(&conn, ids, profile_id).await
+            })
+            .await
     }
 
     async fn list_transformation_configs_by_profile_id(
@@ -152,6 +156,7 @@ impl TransformationConfigWriteInterface for Store {
         &self,
         transformation_config: TransformationConfigNew,
     ) -> StorageResult<TransformationConfig> {
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         transformation_config.insert(&conn).await
     }
@@ -165,6 +170,7 @@ impl TransformationConfigWriteInterface for Store {
         let transformation_id = transformation_config.id.clone();
         let schema_id = metadata_schema.id.clone();
 
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
 
         conn.transaction(|connection_pool| async move {
@@ -196,7 +202,7 @@ impl TransformationConfigWriteInterface for Store {
         id: &str,
         update: TransformationConfigUpdate,
     ) -> StorageResult<TransformationConfig> {
-        crate::config_cache::TRANSFORMATION_CONFIGS.clear();
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         TransformationConfig::update_by_id(&conn, id, update.into()).await
     }

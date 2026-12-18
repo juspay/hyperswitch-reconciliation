@@ -113,6 +113,8 @@ impl EntryLink {
         })
     }
 
+    /// The two directions are two separate, unboxed queries so that diesel caches their prepared
+    /// statements; a boxed query is planned again on every call (~5 ms here).
     pub async fn list_transaction_edges(
         conn: &impl ReadConnection,
         transaction_ids: &[String],
@@ -122,7 +124,7 @@ impl EntryLink {
         let (upstream_entry, downstream_entry) =
             diesel::alias!(entry as upstream_entry, entry as downstream_entry);
 
-        let query = entry_link::table
+        let joined = entry_link::table
             .inner_join(
                 upstream_entry.on(upstream_entry
                     .field(entry::id)
@@ -139,36 +141,40 @@ impl EntryLink {
                 downstream_entry.field(entry::logical_transaction_id),
                 entry_link::link_config_id,
             ))
-            .distinct()
-            .into_boxed();
+            .distinct();
 
-        let query = match direction {
-            WalkDirection::Upstream => query.filter(
-                downstream_entry
-                    .field(entry::logical_transaction_id)
-                    .eq_any(transaction_ids.to_vec()),
-            ),
-            WalkDirection::Downstream => query.filter(
-                upstream_entry
-                    .field(entry::logical_transaction_id)
-                    .eq_any(transaction_ids.to_vec()),
-            ),
-        };
-
-        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
-
-        let edges: Vec<(String, String, String)> =
-            generics::db_metrics::track_database_call::<entry_link::table, _, _>(
-                query.get_results_async(conn.inner()),
-                generics::db_metrics::DatabaseOperation::Filter,
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_with(|| {
-                format!(
-                    "Error while listing {direction:?} transaction edges for transaction_ids: {transaction_ids:?}"
+        let edges: Vec<(String, String, String)> = match direction {
+            WalkDirection::Upstream => {
+                let query = joined.filter(
+                    downstream_entry
+                        .field(entry::logical_transaction_id)
+                        .eq_any(transaction_ids.to_vec()),
+                );
+                generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+                    query.get_results_async(conn.inner()),
+                    generics::db_metrics::DatabaseOperation::Filter,
                 )
-            })?;
+                .await
+            }
+            WalkDirection::Downstream => {
+                let query = joined.filter(
+                    upstream_entry
+                        .field(entry::logical_transaction_id)
+                        .eq_any(transaction_ids.to_vec()),
+                );
+                generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+                    query.get_results_async(conn.inner()),
+                    generics::db_metrics::DatabaseOperation::Filter,
+                )
+                .await
+            }
+        }
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!(
+                "Error while listing {direction:?} transaction edges for transaction_ids: {transaction_ids:?}"
+            )
+        })?;
 
         Ok(edges
             .into_iter()
