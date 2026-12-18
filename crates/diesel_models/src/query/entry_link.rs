@@ -190,6 +190,20 @@ impl EntryLink {
             .collect())
     }
 
+    /// Sets the same flow status on many entry links in one statement.
+    pub async fn update_many_by_ids(
+        conn: &impl WriteConnection,
+        entry_link_ids: Vec<String>,
+        entry_link_update: EntryLinkUpdateInternal,
+    ) -> StorageResult<usize> {
+        diesel::update(entry_link::table.filter(entry_link::id.eq_any(entry_link_ids)))
+            .set(entry_link_update)
+            .execute_async(conn.inner())
+            .await
+            .change_context(DatabaseError::Others)
+            .attach("Error while updating entry links")
+    }
+
     pub async fn update_by_id(
         conn: &impl WriteConnection,
         entry_link_id: &str,

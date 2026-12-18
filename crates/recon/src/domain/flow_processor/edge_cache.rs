@@ -1,26 +1,84 @@
-//! Edges of the flow graph already read in the current batch of entry links.
+//! What the flow processor reads and writes once per batch of entry links instead of once per link.
 //!
+//! Edges of the flow graph already read in the current batch:
 //! Every entry link walks the graph of its flow to the anchors and back, so links of one large
 //! group read the same edges again and again. Entry links are only added by linking; a link added
 //! after an edge was cached is itself pending, and its flows are recomputed when it is processed.
 //! The flow processor forgets the edges at the start of every batch.
+//!
+//! The confirmation entries of the batch are read in one query, and links whose processing changes
+//! no flow are marked processed together at the end of the batch. A link left pending by a crash
+//! is processed again, which changes nothing.
 
 use std::{collections::HashMap, sync::Mutex};
 
+use common_types::flow::{EntryLinkFlowData, EntryLinkFlowDataV1};
 use diesel_models::{
-    entry_link::{TransactionEdgeRow, WalkDirection},
+    entry::Entry,
+    entry_link::{EntryLink, EntryLinkUpdate, TransactionEdgeRow, WalkDirection},
     StorageResult,
 };
-use storage_impl::entry_link::EntryLinkReadInterface;
+use storage_impl::{entry::EntryReadInterface, entry_link::EntryLinkReadInterface};
 
 use crate::routes::AppState;
 
 static EDGES: Mutex<Option<HashMap<String, Vec<TransactionEdgeRow>>>> = Mutex::new(None);
+static CONFIRMATION_ENTRIES: Mutex<Option<HashMap<String, Entry>>> = Mutex::new(None);
+static PROCESSED_WITHOUT_CHANGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn forget_edges() {
     if let Ok(mut edges) = EDGES.lock() {
         *edges = None;
     }
+    if let Ok(mut entries) = CONFIRMATION_ENTRIES.lock() {
+        *entries = None;
+    }
+}
+
+pub async fn read_confirmation_entries(state: &AppState, entry_ids: Vec<String>) -> StorageResult<()> {
+    let entries = state.store.list_entries_by_ids(entry_ids).await?;
+    if let Ok(mut cached) = CONFIRMATION_ENTRIES.lock() {
+        *cached = Some(entries.into_iter().map(|entry| (entry.id.clone(), entry)).collect());
+    }
+    Ok(())
+}
+
+pub async fn find_confirmation_entry(state: &AppState, entry_id: &str) -> StorageResult<Entry> {
+    let cached = CONFIRMATION_ENTRIES
+        .lock()
+        .ok()
+        .and_then(|entries| entries.as_ref().and_then(|entries| entries.get(entry_id).cloned()));
+    match cached {
+        Some(entry) => Ok(entry),
+        None => state.store.find_entry_by_id(entry_id).await,
+    }
+}
+
+pub fn mark_processed_at_end_of_batch(entry_link_id: String) {
+    if let Ok(mut ids) = PROCESSED_WITHOUT_CHANGES.lock() {
+        ids.push(entry_link_id);
+    }
+}
+
+pub async fn write_processed_marks(state: &AppState) -> StorageResult<()> {
+    let ids = PROCESSED_WITHOUT_CHANGES
+        .lock()
+        .map(|mut ids| std::mem::take(&mut *ids))
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let conn = state.store.write_conn().await?;
+    EntryLink::update_many_by_ids(
+        &conn,
+        ids,
+        EntryLinkUpdate::FlowUpdate {
+            data: EntryLinkFlowData::V1(EntryLinkFlowDataV1::Processed),
+        }
+        .into(),
+    )
+    .await
+    .map(|_| ())
 }
 
 fn edge_key(direction: WalkDirection, link_config_ids: &[String], transaction_id: &str) -> String {

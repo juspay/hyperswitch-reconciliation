@@ -102,6 +102,9 @@ pub async fn process_entry_link(
 
     crate::domain::flow_processor::edge_cache::forget_edges();
     let response = process_entry_link_core(&state, entry_link).await?;
+    crate::domain::flow_processor::edge_cache::write_processed_marks(&state)
+        .await
+        .to_not_found_response(|| FlowProcessorError::EntryLinkNotFound)?;
     Ok(ApplicationResponse::json(response))
 }
 
@@ -132,6 +135,18 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
                     Ok(entry_links) => {
                         logging::info!("Found {} flow pending entry links", entry_links.len());
                         crate::domain::flow_processor::edge_cache::forget_edges();
+                        let confirmation_entry_ids = entry_links
+                            .iter()
+                            .map(|entry_link| entry_link.confirmation_entry_id.clone())
+                            .collect();
+                        if let Err(e) = crate::domain::flow_processor::edge_cache::read_confirmation_entries(
+                            &state,
+                            confirmation_entry_ids,
+                        )
+                        .await
+                        {
+                            logging::error!("Failed to read the batch's confirmation entries: {:?}", e);
+                        }
 
                         let futures: Vec<_> = entry_links
                             .into_iter()
@@ -159,6 +174,11 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
 
                         for future in futures {
                             future.await;
+                        }
+                        if let Err(e) =
+                            crate::domain::flow_processor::edge_cache::write_processed_marks(&state).await
+                        {
+                            logging::error!("Failed to mark entry links processed: {:?}", e);
                         }
                     }
                     Err(e) => {

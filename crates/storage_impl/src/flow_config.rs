@@ -41,8 +41,12 @@ impl FlowConfigReadInterface for Store {
         profile_id: &str,
         filters: ListFlowConfigsFilters,
     ) -> StorageResult<Vec<FlowConfig>> {
-        let conn = self.read_conn().await?;
-        FlowConfig::list_by_profile_id(&conn, profile_id, filters).await
+        crate::config_cache::FLOW_CONFIG_LISTS
+            .get_or_load(format!("{profile_id}|{filters:?}"), async {
+                let conn = self.read_conn().await?;
+                FlowConfig::list_by_profile_id(&conn, profile_id, filters).await
+            })
+            .await
     }
 
     async fn find_flow_config_by_profile_id_and_flow_config_id(
@@ -58,6 +62,7 @@ impl FlowConfigReadInterface for Store {
 #[async_trait]
 impl FlowConfigWriteInterface for Store {
     async fn insert_flow_config(&self, flow_config: FlowConfigNew) -> StorageResult<FlowConfig> {
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         flow_config.insert(&conn).await
     }
@@ -68,6 +73,7 @@ impl FlowConfigWriteInterface for Store {
         flow_config_id: &str,
         update: FlowConfigUpdate,
     ) -> StorageResult<FlowConfig> {
+        crate::config_cache::clear_all();
         let conn = self.write_conn().await?;
         FlowConfig::update_by_profile_id_and_flow_config_id(
             &conn,

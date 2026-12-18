@@ -63,6 +63,10 @@ impl EntryLinkProcessor for DomainEntryLink {
                     "Failed to get database connection".to_string(),
                 ))?;
         let entry_link_id = self.id.clone();
+        if context.new_transaction_flows.is_empty() && context.extended_transaction_flows.is_empty() {
+            super::edge_cache::mark_processed_at_end_of_batch(entry_link_id);
+            return Ok(());
+        }
 
         conn.transaction(|conn| async move {
             TransactionFlowNew::bulk_insert_chunked(&conn, context.new_transaction_flows)

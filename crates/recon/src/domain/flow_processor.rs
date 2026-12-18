@@ -51,9 +51,10 @@ pub async fn process_entry_link_core(
         &entry_link
     );
 
-    let confirmation_entry = recon_env::probe::timed("flow 2 find confirmation entry", state
-        .store
-        .find_entry_by_id(&entry_link.confirmation_entry_id))
+    let confirmation_entry = recon_env::probe::timed(
+        "flow 2 find confirmation entry",
+        edge_cache::find_confirmation_entry(state, &entry_link.confirmation_entry_id),
+    )
         .await
         .change_context(FlowProcessorError::InternalServerError)?;
 
