@@ -132,15 +132,17 @@ pub async fn process_staging_entry_core_v2(
     staging_entry: DieselStagingEntry,
     check_duplicate_exists: bool,
 ) -> ReconEngineResult<ReconTriggerResponse> {
+    use recon_env::probe::timed;
+    let mode = format!("{:?}", staging_entry.processing_mode);
     let merchant_encryptor = state
         .encryption_client
         .get_encryptor_for_merchant(staging_entry.merchant_id.clone());
 
     let domain_staging_entry: DomainStagingEntry = process_or_fail!(
         async {
-            staging_entry
+            timed("recon 1 decrypt staging entry", staging_entry
                 .clone()
-                .convert_back(&merchant_encryptor)
+                .convert_back(&merchant_encryptor))
                 .await
                 .change_context(ProcessingError::InternalError(
                     "Failed to decrypt staging_entry".to_string(),
@@ -150,34 +152,34 @@ pub async fn process_staging_entry_core_v2(
         &staging_entry
     );
 
-    let transformation_config = state
+    let transformation_config = timed("recon 2 find transformation config", state
         .store
         .find_transformation_config_by_id_and_profile_id(
             &domain_staging_entry.transformation_id,
             &domain_staging_entry.profile_id,
-        )
+        ))
         .await
         .to_not_found_response(|| ReconEngineError::InternalServerError)?;
 
-    let metadata_schema = state
+    let metadata_schema = timed("recon 3 find metadata schema", state
         .store
         .find_metadata_schema_by_id_and_profile_id(
             &transformation_config.metadata_schema_id,
             &transformation_config.profile_id,
-        )
+        ))
         .await
         .to_not_found_response(|| ReconEngineError::InternalServerError)?;
 
     if check_duplicate_exists {
         process_or_fail!(
-            check_for_duplicate(state, &domain_staging_entry, &metadata_schema),
+            timed("recon 4 duplicate check", check_for_duplicate(state, &domain_staging_entry, &metadata_schema)),
             state,
             &staging_entry
         );
     }
 
     let processing_decision = process_or_fail!(
-        rule_orchestration::rule_orchestration_v2(state, &domain_staging_entry, metadata_schema),
+        timed(format!("recon 5 rule orchestration {mode}"), rule_orchestration::rule_orchestration_v2(state, &domain_staging_entry, metadata_schema)),
         state,
         &staging_entry
     );
@@ -190,26 +192,28 @@ pub async fn process_staging_entry_core_v2(
             context,
             recon_rule,
         } => {
+            let label = format!("{} [{}] {mode}", recon_rule.name, strategy_name(&recon_rule.strategy));
+            recon_env::probe::note(label.clone());
             let strategy = recon_rule.strategy;
             let prep_data = process_or_fail!(
-                strategy.get_recon_engine_type().prep_transaction(
+                timed(format!("recon 6 prep | {label}"), strategy.get_recon_engine_type().prep_transaction(
                     state,
                     domain_staging_entry.clone(),
                     *context
-                ),
+                )),
                 state,
                 &staging_entry
             );
 
             let transaction_context = process_or_fail!(
-                prep_data.create_transaction_context(state),
+                timed(format!("recon 7 create context | {label}"), prep_data.create_transaction_context(state)),
                 state,
                 &staging_entry
             );
 
             ProcessingDecisionOutput {
                 transaction: process_or_fail!(
-                    transaction_context.process_transaction_context(state),
+                    timed(format!("recon 8 write | {label}"), transaction_context.process_transaction_context(state)),
                     state,
                     &staging_entry
                 ),
@@ -220,26 +224,28 @@ pub async fn process_staging_entry_core_v2(
             context,
             recon_rule,
         } => {
+            let label = format!("{} [{}] {mode}", recon_rule.name, strategy_name(&recon_rule.strategy));
+            recon_env::probe::note(label.clone());
             let strategy = recon_rule.strategy;
             let prep_confirmation = process_or_fail!(
-                strategy.get_recon_engine_type().prep_confirmation(
+                timed(format!("recon 6 prep | {label}"), strategy.get_recon_engine_type().prep_confirmation(
                     state,
                     domain_staging_entry.clone(),
                     *context
-                ),
+                )),
                 state,
                 &staging_entry
             );
 
             let confirmation_context = process_or_fail!(
-                prep_confirmation.create_confirmation_context(state),
+                timed(format!("recon 7 create context | {label}"), prep_confirmation.create_confirmation_context(state)),
                 state,
                 &staging_entry
             );
 
             ProcessingDecisionOutput {
                 transaction: process_or_fail!(
-                    confirmation_context.process_confirmation_context(state),
+                    timed(format!("recon 8 write | {label}"), confirmation_context.process_confirmation_context(state)),
                     state,
                     &staging_entry
                 ),
@@ -248,6 +254,7 @@ pub async fn process_staging_entry_core_v2(
         }
     };
 
+    let _response_timer = recon_env::probe::timer("recon 9 build response");
     let domain_transaction: DomainTransaction = transaction
         .convert_back(&merchant_encryptor)
         .await
@@ -265,11 +272,27 @@ pub async fn process_staging_entry_core_v2(
     Ok(ReconTriggerResponse::Success(Box::new(recon_transaction)))
 }
 
+fn strategy_name(strategy: &common_types::recon_rule::ReconStrategy) -> String {
+    let debug = format!("{strategy:?}");
+    ["SingleSingle", "SingleMany", "ManySingle", "ManyMany"]
+        .into_iter()
+        .find(|name| debug.contains(name))
+        .map(|name| {
+            if debug.contains("OneToMany(") {
+                format!("one_to_many {name}")
+            } else {
+                name.to_string()
+            }
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
 pub async fn process_error_context(
     state: &AppState,
     error: Report<ProcessingError>,
     staging_entry: &DieselStagingEntry,
 ) -> ReconEngineResult<String> {
+    let _timer = recon_env::probe::timer(format!("recon 0 manual review write ({})", format!("{:?}", error.current_context()).split(|c| c == '(' || c == ' ' || c == '{').next().unwrap_or("")));
     logging::error!(
         "Processing failed for staging entry {}: {:?}",
         &staging_entry.id,

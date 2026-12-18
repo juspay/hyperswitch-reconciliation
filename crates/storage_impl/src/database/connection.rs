@@ -23,6 +23,7 @@ impl Store {
 }
 
 async fn pg_connection(pool: &PgPool) -> StorageResult<PooledConn<'_>> {
+    let _timer = recon_env::probe::timer("pool get");
     pool.get()
         .await
         .map_err(Report::new)

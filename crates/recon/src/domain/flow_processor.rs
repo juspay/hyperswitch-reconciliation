@@ -45,25 +45,25 @@ pub async fn process_entry_link_core(
     entry_link: DomainEntryLink,
 ) -> FlowProcessorResult<FlowTriggerResponse> {
     let flow_configs = process_flow_or_fail!(
-        async { flow_orchestration::flow_orchestration(state, &entry_link).await },
+        async { recon_env::probe::timed("flow 1 orchestration", flow_orchestration::flow_orchestration(state, &entry_link)).await },
         state,
         &entry_link
     );
 
-    let confirmation_entry = state
+    let confirmation_entry = recon_env::probe::timed("flow 2 find confirmation entry", state
         .store
-        .find_entry_by_id(&entry_link.confirmation_entry_id)
+        .find_entry_by_id(&entry_link.confirmation_entry_id))
         .await
         .change_context(FlowProcessorError::InternalServerError)?;
 
     let flow_context = process_flow_or_fail!(
         async {
-            entry_link
+            recon_env::probe::timed("flow 3 create context", entry_link
                 .create_flow_context(
                     state,
                     flow_configs,
                     &confirmation_entry.logical_transaction_id,
-                )
+                ))
                 .await
         },
         state,
@@ -71,7 +71,7 @@ pub async fn process_entry_link_core(
     );
 
     process_flow_or_fail!(
-        async { entry_link.process_flow_context(state, flow_context).await },
+        async { recon_env::probe::timed("flow 4 write", entry_link.process_flow_context(state, flow_context)).await },
         state,
         &entry_link
     );
@@ -84,6 +84,7 @@ pub async fn process_flow_error_context(
     error: Report<FlowProcessingError>,
     entry_link: &DomainEntryLink,
 ) -> FlowProcessorResult<String> {
+    let _timer = recon_env::probe::timer(format!("flow 0 failure write ({:?})", error.current_context()));
     logging::error!(
         "Flow processing failed for entry link {}: {:?}",
         &entry_link.id,

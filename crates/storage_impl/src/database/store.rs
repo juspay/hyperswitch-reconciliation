@@ -37,7 +37,69 @@ impl Store {
     }
 }
 
+struct SqlProbe {
+    started: Option<(std::time::Instant, String)>,
+}
+
+/// Keeps formatting cheap: stops after the statement text, before the bind values.
+struct CappedText(String);
+
+impl std::fmt::Write for CappedText {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        if self.0.len() > 220 {
+            return Err(std::fmt::Error);
+        }
+        self.0.push_str(s);
+        Ok(())
+    }
+}
+
+fn statement_shape(query: &dyn std::fmt::Display) -> String {
+    use std::fmt::Write;
+    let mut text = CappedText(String::new());
+    let _ = write!(text, "{query}");
+    let sql = text.0.split("-- binds").next().unwrap_or("").trim();
+    let mut shape = String::with_capacity(sql.len());
+    let mut chars = sql.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '$' {
+            while chars.peek().is_some_and(|d| d.is_ascii_digit()) {
+                chars.next();
+            }
+            shape.push('?');
+        } else {
+            shape.push(c);
+        }
+    }
+    shape.chars().take(160).collect()
+}
+
+impl diesel::connection::Instrumentation for SqlProbe {
+    fn on_connection_event(&mut self, event: diesel::connection::InstrumentationEvent<'_>) {
+        use diesel::connection::InstrumentationEvent;
+        match event {
+            InstrumentationEvent::StartQuery { query, .. } => {
+                let shape = statement_shape(&query);
+                self.started = Some((std::time::Instant::now(), shape));
+            }
+            InstrumentationEvent::FinishQuery { .. } => {
+                if let Some((started, shape)) = self.started.take() {
+                    recon_env::probe::record(format!("sql {shape}"), started.elapsed());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn sql_probe() -> Option<Box<dyn diesel::connection::Instrumentation>> {
+    Some(Box::new(SqlProbe { started: None }))
+}
+
 pub(crate) async fn diesel_make_pg_pool(database: &Database) -> StorageResult<PgPool> {
+    if std::env::var("PERF_PROBE_FILE").is_ok() {
+        let _ = diesel::connection::set_default_instrumentation(sql_probe);
+    }
     let manager =
         async_bb8_diesel::ConnectionManager::<PgConnection>::new(database.get_database_url());
     bb8::Pool::builder()

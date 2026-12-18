@@ -103,12 +103,18 @@ pub async fn recon_processor_v2(
                 logging::info!("Recon processor is running...");
                 // Reduced batch size to 1 to prevent race conditions between transaction and confirmation processing
                 // When both are processed concurrently, confirmations may not find expected entries created by transactions
-                match state
-                    .store
-                    .list_all_staging_entries(Some(DieselStagingEntryStatus::Pending), BATCH_SIZE)
-                    .await
-                {
+                let listed = recon_env::probe::timed(
+                    "recon loop list pending",
+                    state
+                        .store
+                        .list_all_staging_entries(Some(DieselStagingEntryStatus::Pending), BATCH_SIZE),
+                )
+                .await;
+                match listed {
                     Ok(staging_entries) if staging_entries.is_empty() => {
+                        if recon_env::probe::has_data() {
+                            recon_env::probe::flush("recon processor");
+                        }
                         logging::info!("No pending staging entries to process, sleeping...");
                         // Wait a bit before next iteration if empty
                         tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
@@ -122,7 +128,12 @@ pub async fn recon_processor_v2(
                             .map(|staging_entry| {
                                 let state_clone = state.clone();
                                 async move {
-                                    Box::pin(async move {
+                                    let started = std::time::Instant::now();
+                                    let label = format!(
+                                        "recon entry total | {} {:?}",
+                                        staging_entry.account_id, staging_entry.processing_mode
+                                    );
+                                    let result = Box::pin(async move {
                                         process_staging_entry_core_v2(
                                             &state_clone,
                                             staging_entry,
@@ -130,7 +141,24 @@ pub async fn recon_processor_v2(
                                         )
                                         .await
                                     })
-                                    .await
+                                    .await;
+                                    let outcome = match &result {
+                                        Ok(ReconTriggerResponse::Success(_)) => "processed",
+                                        Ok(ReconTriggerResponse::Failure(_)) => "manual review",
+                                        Err(_) => "error",
+                                    };
+                                    let elapsed = started.elapsed();
+                                    recon_env::probe::record(format!("{label} {outcome}"), elapsed);
+                                    recon_env::probe::sample(
+                                        "recon",
+                                        &format!(
+                                            "{}\t{outcome}\t{}",
+                                            label.trim_start_matches("recon entry total | "),
+                                            recon_env::probe::take_note()
+                                        ),
+                                        elapsed,
+                                    );
+                                    result
                                 }
                             })
                             .collect();

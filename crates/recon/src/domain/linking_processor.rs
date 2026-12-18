@@ -80,11 +80,12 @@ pub async fn process_entry_linking_core(
         .encryption_client
         .get_encryptor_for_merchant(entry.merchant_id.clone());
 
+    use recon_env::probe::timed;
     let domain_entry: DomainEntry = process_linking_or_fail!(
         async {
-            entry
+            timed("linking 1 decrypt entry", entry
                 .clone()
-                .convert_back(&merchant_encryptor)
+                .convert_back(&merchant_encryptor))
                 .await
                 .change_context(LinkingProcessingError::InternalError(
                     "Failed to decrypt entry".to_string(),
@@ -94,27 +95,27 @@ pub async fn process_entry_linking_core(
         &entry
     );
 
-    let transaction = state
+    let transaction = timed("linking 2 find transaction", state
         .store
         .find_transaction_by_transaction_id_and_version(
             &domain_entry.transaction_id,
             domain_entry.version,
-        )
+        ))
         .await
         .change_context(LinkingProcessorError::InternalServerError)?;
 
-    let domain_transaction: DomainTransaction = transaction
-        .convert_back(&merchant_encryptor)
+    let domain_transaction: DomainTransaction = timed("linking 3 decrypt transaction", transaction
+        .convert_back(&merchant_encryptor))
         .await
         .change_context(LinkingProcessorError::InternalServerError)?;
 
     let transformation_config = match domain_entry.transformation_id.clone() {
-        Some(config_id) => state
+        Some(config_id) => timed("linking 4 find transformation config", state
             .store
             .find_transformation_config_by_id_and_profile_id(
                 &config_id,
                 &domain_transaction.profile_id,
-            )
+            ))
             .await
             .change_context(LinkingProcessorError::InternalServerError)?,
         None => {
@@ -128,18 +129,18 @@ pub async fn process_entry_linking_core(
         }
     };
 
-    let metadata_schema = state
+    let metadata_schema = timed("linking 5 find metadata schema", state
         .store
         .find_metadata_schema_by_id_and_profile_id(
             &transformation_config.metadata_schema_id,
             &domain_transaction.profile_id,
-        )
+        ))
         .await
         .change_context(LinkingProcessorError::InternalServerError)?;
 
     let link_processing_context = process_linking_or_fail!(
         async {
-            link_orchestration::link_orchestration(
+            timed("linking 6 link orchestration", link_orchestration::link_orchestration(
                 state,
                 &domain_entry,
                 domain_transaction,
@@ -147,7 +148,7 @@ pub async fn process_entry_linking_core(
                     .schema_data
                     .get_processing_mode()
                     .get_entry_linking_side(),
-            )
+            ))
             .await
         },
         state,
@@ -156,9 +157,9 @@ pub async fn process_entry_linking_core(
 
     let entry_link_context = process_linking_or_fail!(
         async {
-            link_processing_context
+            timed("linking 7 create context", link_processing_context
                 .link_config
-                .create_context(state, domain_entry, link_processing_context.entry_link_side)
+                .create_context(state, domain_entry, link_processing_context.entry_link_side))
                 .await
         },
         state,
@@ -167,9 +168,9 @@ pub async fn process_entry_linking_core(
 
     process_linking_or_fail!(
         async {
-            link_processing_context
+            timed("linking 8 write", link_processing_context
                 .link_config
-                .process_context(state, entry_link_context)
+                .process_context(state, entry_link_context))
                 .await
         },
         state,
@@ -184,6 +185,7 @@ pub async fn process_linking_error_context(
     error: Report<LinkingProcessingError>,
     entry: &DieselEntry,
 ) -> LinkingProcessorResult<String> {
+    let _timer = recon_env::probe::timer(format!("linking 0 failure write ({:?})", error.current_context()).split(|c| c == '(').take(2).collect::<Vec<_>>().join("("));
     logging::error!("Linking failed for entry {}: {:?}", &entry.id, error);
 
     let linking_data = EntryLinkingData::V1(EntryLinkingDataV1::Failed(LinkingFailureData::V1(

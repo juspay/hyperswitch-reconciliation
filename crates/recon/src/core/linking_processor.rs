@@ -123,8 +123,16 @@ pub async fn linking_processor(
             LinkingProcessorStatus::Running => {
                 logging::info!("Linking processor is running...");
 
-                match state.store.list_linking_pending_entries(BATCH_SIZE).await {
+                let listed = recon_env::probe::timed(
+                    "linking loop list pending",
+                    state.store.list_linking_pending_entries(BATCH_SIZE),
+                )
+                .await;
+                match listed {
                     Ok(entries) if entries.is_empty() => {
+                        if recon_env::probe::has_data() {
+                            recon_env::probe::flush("linking processor");
+                        }
                         logging::info!("No pending entries to link, sleeping...");
                         tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
                     }
@@ -136,10 +144,28 @@ pub async fn linking_processor(
                             .map(|entry| {
                                 let state_clone = state.clone();
                                 async move {
-                                    Box::pin(async move {
+                                    let label = format!(
+                                        "linking entry total | {} {:?}",
+                                        entry.account_id, entry.status
+                                    );
+                                    let started = std::time::Instant::now();
+                                    let result = Box::pin(async move {
                                         process_entry_linking_core(&state_clone, entry).await
                                     })
-                                    .await
+                                    .await;
+                                    let outcome = match &result {
+                                        Ok(api_models::linking_processor::LinkingTriggerResponse::Success) => "linked".to_string(),
+                                        Ok(other) => format!("{other:?}").chars().take(60).collect(),
+                                        Err(_) => "error".to_string(),
+                                    };
+                                    let elapsed = started.elapsed();
+                                    recon_env::probe::record(format!("{label} {outcome}"), elapsed);
+                                    recon_env::probe::sample(
+                                        "linking",
+                                        &format!("{}\t{outcome}", label.trim_start_matches("linking entry total | ")),
+                                        elapsed,
+                                    );
+                                    result
                                 }
                             })
                             .collect();

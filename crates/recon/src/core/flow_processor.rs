@@ -114,8 +114,16 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
             FlowProcessorStatus::Running => {
                 logging::info!("Flow processor is running...");
 
-                match state.store.list_flow_pending_entry_links(BATCH_SIZE).await {
+                let listed = recon_env::probe::timed(
+                    "flow loop list pending",
+                    state.store.list_flow_pending_entry_links(BATCH_SIZE),
+                )
+                .await;
+                match listed {
                     Ok(entry_links) if entry_links.is_empty() => {
+                        if recon_env::probe::has_data() {
+                            recon_env::probe::flush("flow processor");
+                        }
                         logging::info!("No pending entry links to process, sleeping...");
                         tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
                     }
@@ -127,14 +135,21 @@ pub async fn flow_processor(state: AppState, mut status: watch::Receiver<FlowPro
                             .map(|entry_link| {
                                 let state_clone = state.clone();
                                 async move {
-                                    Box::pin(async move {
-                                        process_entry_link_core(
-                                            &state_clone,
-                                            DomainEntryLink::from(entry_link),
-                                        )
-                                        .await
-                                    })
-                                    .await
+                                    let started = std::time::Instant::now();
+                                    let link_config_id = entry_link.link_config_id.clone();
+                                    let result = recon_env::probe::timed(
+                                        "flow entry link total",
+                                        Box::pin(async move {
+                                            process_entry_link_core(
+                                                &state_clone,
+                                                DomainEntryLink::from(entry_link),
+                                            )
+                                            .await
+                                        }),
+                                    )
+                                    .await;
+                                    recon_env::probe::sample("flow", &link_config_id, started.elapsed());
+                                    result
                                 }
                             })
                             .collect();
