@@ -365,32 +365,28 @@ impl TransactionWriteInterface for Store {
                 *e.current_context()
             })?;
 
-            future::try_join_all(old_entries.iter().map(|entry| {
-                let conn = &connection_pool;
-                let transaction_id = transaction.transaction_id.clone();
-                async move {
-                    Entry::discard_entry_by_id(
-                        conn,
-                        &entry.id.clone(),
-                        EntryUpdate::DiscardUpdate {
-                            original_data: entry.data.clone(),
-                        }
-                        .into(),
-                    )
-                    .await
-                    .map_err(|e| {
-                        logging::error!(
-                            "Failed to archive entry {} for transaction {}: {:?}",
-                            entry.id.clone(),
-                            transaction_id,
-                            e
-                        );
-                        *e.current_context()
-                    })?;
-                    Ok::<_, DatabaseError>(())
-                }
-            }))
-            .await?;
+            // One entry at a time: each discard opens a savepoint, and running them concurrently on
+            // one connection nests one savepoint per entry. Large groups then exhaust the lock table.
+            for entry in &old_entries {
+                Entry::discard_entry_by_id(
+                    &connection_pool,
+                    &entry.id,
+                    EntryUpdate::DiscardUpdate {
+                        original_data: entry.data.clone(),
+                    }
+                    .into(),
+                )
+                .await
+                .map_err(|e| {
+                    logging::error!(
+                        "Failed to archive entry {} for transaction {}: {:?}",
+                        entry.id,
+                        transaction.transaction_id,
+                        e
+                    );
+                    *e.current_context()
+                })?;
+            }
 
             // Archive search duplicates of the old entries
             future::try_join_all(old_entries.iter().filter_map(|entry| {
