@@ -174,6 +174,9 @@ pub async fn recon_processor_v2(
                 }
             }
             ReconProcessorStatus::Stopped => {
+                if recon_env::probe::has_data() {
+                    recon_env::probe::flush("recon processor (stopped)");
+                }
                 logging::info!("Recon processor is stopped, waiting for status change...");
 
                 // Wait for the status to change
