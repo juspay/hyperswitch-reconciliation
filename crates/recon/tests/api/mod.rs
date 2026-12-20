@@ -21,6 +21,7 @@ pub mod flow_config_test;
 pub mod flow_processor_test;
 pub mod health_test;
 pub mod ingestion_test;
+pub mod lane_plan_test;
 pub mod link_config_test;
 pub mod linking_processor;
 pub mod manual_reconciliation_v2_test;

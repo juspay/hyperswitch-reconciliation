@@ -1,8 +1,36 @@
+use common_enums::{ReconRuleAccountType, StagingEntryProcessingMode};
 use common_types::staging_entry::{ProcessingErrorType, ProcessingErrorTypeV1};
 use masking::Secret;
 use sha2::{Digest, Sha256};
 
-use crate::domain::recon_engine::ProcessingError;
+use crate::domain::recon_engine::{lanes::LaneRole, ProcessingError};
+
+impl From<StagingEntryProcessingMode> for LaneRole {
+    fn from(processing_mode: StagingEntryProcessingMode) -> Self {
+        match processing_mode {
+            StagingEntryProcessingMode::Transaction => Self::Source,
+            StagingEntryProcessingMode::Confirmation => Self::Target,
+        }
+    }
+}
+
+impl From<LaneRole> for StagingEntryProcessingMode {
+    fn from(role: LaneRole) -> Self {
+        match role {
+            LaneRole::Source => Self::Transaction,
+            LaneRole::Target => Self::Confirmation,
+        }
+    }
+}
+
+impl From<ReconRuleAccountType> for LaneRole {
+    fn from(account_type: ReconRuleAccountType) -> Self {
+        match account_type {
+            ReconRuleAccountType::Source => Self::Source,
+            ReconRuleAccountType::Target => Self::Target,
+        }
+    }
+}
 
 /// Hash string for privacy-preserving duplicate detection
 pub fn hash_string(value: &str) -> Secret<String> {
