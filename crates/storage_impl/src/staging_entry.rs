@@ -1,4 +1,4 @@
-use common_enums::DieselStagingEntryStatus;
+use common_enums::{DieselStagingEntryStatus, StagingEntryProcessingMode};
 use common_types::{
     date_time::TimeRange,
     pagination::PaginationQuery,
@@ -8,8 +8,8 @@ use common_types::{
 };
 use diesel_models::{
     staging_entry::{
-        StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage, StagingEntryNew,
-        StagingEntryOverviewRow, StagingEntryUpdate,
+        PendingStagingEntryKey, StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage,
+        StagingEntryNew, StagingEntryOverviewRow, StagingEntryUpdate,
     },
     StorageResult,
 };
@@ -66,6 +66,67 @@ impl Store {
         let conn = self.write_conn().await?;
         let staging_entry_update_internal = staging_entry_update.into();
         StagingEntry::update_by_id(&conn, id, staging_entry_update_internal).await
+    }
+
+    pub async fn list_pending_staging_entry_keys(
+        &self,
+    ) -> StorageResult<Vec<PendingStagingEntryKey>> {
+        let conn = self.read_conn().await?;
+        let mut pending_keys: Vec<PendingStagingEntryKey> = Vec::new();
+
+        while let Some(next_key) =
+            StagingEntry::find_next_pending_key(&conn, pending_keys.last()).await?
+        {
+            pending_keys.push(next_key);
+        }
+
+        Ok(pending_keys)
+    }
+
+    /// The oldest pending entry among the given accounts and processing modes. They are
+    /// looked up one after another on a single connection, so a lookup over many of them
+    /// never takes more than one connection from the pool.
+    pub async fn find_oldest_pending_staging_entry_among(
+        &self,
+        accounts_and_modes: &[(String, StagingEntryProcessingMode)],
+    ) -> StorageResult<Option<StagingEntry>> {
+        let conn = self.read_conn().await?;
+        let mut oldest_entry: Option<StagingEntry> = None;
+
+        for (account_id, processing_mode) in accounts_and_modes {
+            let oldest_entry_of_account =
+                StagingEntry::find_oldest_pending_by_account_and_processing_mode(
+                    &conn,
+                    account_id,
+                    *processing_mode,
+                )
+                .await?;
+
+            if let Some(candidate) = oldest_entry_of_account {
+                let candidate_is_older = oldest_entry
+                    .as_ref()
+                    .is_none_or(|current| candidate.created_at < current.created_at);
+                if candidate_is_older {
+                    oldest_entry = Some(candidate);
+                }
+            }
+        }
+
+        Ok(oldest_entry)
+    }
+
+    pub async fn find_oldest_pending_staging_entry(
+        &self,
+        account_id: &str,
+        processing_mode: StagingEntryProcessingMode,
+    ) -> StorageResult<Option<StagingEntry>> {
+        let conn = self.read_conn().await?;
+        StagingEntry::find_oldest_pending_by_account_and_processing_mode(
+            &conn,
+            account_id,
+            processing_mode,
+        )
+        .await
     }
 
     pub async fn list_all_staging_entries(

@@ -38,8 +38,12 @@ use crate::{
 
 pub mod flows;
 pub mod implementations;
+pub mod lane_queue;
+pub mod lane_scheduler;
+pub mod lane_work;
 pub mod lanes;
 pub mod process_duplicate;
+pub mod processor_settings;
 pub mod rule_orchestration;
 pub mod utils;
 

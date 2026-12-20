@@ -1175,6 +1175,31 @@ pub enum ReconProcessorStatus {
     Stopped,
 }
 
+/// How the background processor chooses the next pending staging entry.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum ReconProcessingMode {
+    /// The oldest pending entry across all profiles, one at a time.
+    #[default]
+    Global,
+    /// The oldest pending entry of each lane, several lanes at a time.
+    Lanes,
+}
+
 /// Status of a merchant API key. Expiry is derived from `expires_at`, not stored here.
 #[derive(
     Clone,
