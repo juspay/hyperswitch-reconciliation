@@ -21,6 +21,13 @@ pub struct TestApp {
 }
 
 impl TestApp {
+    /// Direct access to the test database, for what the HTTP API cannot do or show.
+    pub async fn store(&self) -> storage_impl::Store {
+        storage_impl::Store::new(&self.config.database.get_inner().clone().into())
+            .await
+            .expect("test database store")
+    }
+
     pub async fn new() -> Self {
         let manifest_dir = env!("CARGO_MANIFEST_DIR");
         let workspace_root = std::path::Path::new(manifest_dir)
