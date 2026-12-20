@@ -12,10 +12,10 @@ This document records the agreed scope and direction. Proposed scheduler details
 
 | Stage | Status |
 |---|---|
-| 1. Sequential characterization tests | Committed as `e264a40`: `test(recon-engine): Add sequential balance characterization baselines` |
-| 2. Aggregated account-balance persistence | Reviewed and committed as `171a808`, using application-ordered additive updates; re-ported onto `main`'s read/write connection split in merge `5f48bdb` (2026-12-06). See the Stage 2 section for the final design. |
-| 3. Lane model | Reviewed and committed 2026-12-06 as `feat(recon-engine): Add lane model for partitioning reconciliation inputs`. Lanes are built from `recon_rule_account` only; the strategy cross-check was dropped. |
-| 4. Lane scheduler behind a runtime setting | Committed 2026-12-07 as `feat(recon-engine): Add lane scheduler behind a runtime processing mode`. Defaults to the old global mode with one active lane. To be tested in an environment before Stage 5. |
+| 1. Sequential characterization tests | Pull request #83. |
+| 2. Aggregated account-balance persistence | Pull request #84, stacked on #83. Uses application-ordered additive updates, for strategy commits and manual flows alike. |
+| 3. Lane model | Pull request #85, stacked on #84. Lanes are built from `recon_rule_account` only; the strategy cross-check was dropped. |
+| 4. Lane scheduler behind a runtime setting | Pull request #63, stacked on #85. Defaults to the old global mode with one active lane. Compared against global mode on real data locally, with identical outcomes. |
 | 5. Concurrency evidence | Not started; requires approval after Stage 4. No new mechanism: the Stage 4 scheduler already honours a limit above one. |
 
 The last completed Stage 1 verification ran **93 reconciliation-framework tests, all passing**, plus formatting and whitespace checks. Stage 2 verification results are recorded in the Stage 2 section below.
@@ -94,7 +94,7 @@ Keeping the linking worker globally sequential avoids introducing parallel linki
 
 Use the existing reconciliation testing framework, not a separate HTTP harness.
 
-Delivered in `e264a40`:
+Delivered in pull request #83:
 
 - Optional per-account assertions for all ten balance components, expressed as literal minor-unit totals after each processing step.
 - Exact multiset entry assertions so duplicate-looking entries must correspond to distinct rows.
