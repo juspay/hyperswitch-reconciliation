@@ -208,6 +208,29 @@ pub async fn run_recon_engine_test(
         let processed_staging_entry: ReconTriggerResponse =
             client.expect_success(process_response).await;
 
+        let staging_entries_list = client
+            .get("/staging_entries")
+            .with_auth(&token)
+            .send()
+            .await;
+        assert_eq!(
+            staging_entries_list.status(),
+            200,
+            "Engine outcome: {processed_staging_entry:?}"
+        );
+        let staging_entries: Vec<GetStagingEntryResponse> =
+            client.expect_success(staging_entries_list).await;
+
+        let current_staging_entry = staging_entries
+            .into_iter()
+            .filter(|entry| entry.staging_entry_id == created_staging_entry.staging_entry_id)
+            .max_by_key(|entry| entry.version)
+            .unwrap_or_else(|| {
+                panic!(
+                    "Processed staging entry must remain visible; engine outcome: {processed_staging_entry:?}"
+                )
+            });
+
         let (transaction, expected_result) = match (processed_staging_entry, &entry.expected_result)
         {
             (ReconTriggerResponse::Success(transaction), ReconTestOutcome::Success(expected)) => {
@@ -220,31 +243,13 @@ pub async fn run_recon_engine_test(
                     account_balances,
                 },
             ) => {
-                let response = client
-                    .get("/staging_entries")
-                    .with_auth(&token)
-                    .send()
-                    .await;
-                assert_eq!(response.status(), 200, "Engine failure: {message}");
-                let versions: Vec<GetStagingEntryResponse> = client.expect_success(response).await;
-                let current = versions
-                    .into_iter()
-                    .filter(|version| {
-                        version.staging_entry_id == created_staging_entry.staging_entry_id
-                    })
-                    .max_by_key(|version| version.version)
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "Failed staging entry must remain visible; engine failure: {message}"
-                        )
-                    });
                 assert_eq!(
-                    current.status,
+                    current_staging_entry.status,
                     ApiStagingEntryStatus::NeedsManualReview(Some(*reason)),
                     "Unexpected failure reason; engine failure: {message}"
                 );
                 assert_eq!(
-                    current.version,
+                    current_staging_entry.version,
                     created_staging_entry.version + 1,
                     "Engine failure: {message}"
                 );
@@ -287,21 +292,6 @@ pub async fn run_recon_engine_test(
             .into_iter()
             .filter(|entry| entry.status != EntryStatus::Archived)
             .collect::<Vec<GetEntryResponse>>();
-
-        let staging_entries_list = client
-            .get("/staging_entries")
-            .with_auth(&token)
-            .send()
-            .await;
-        assert_eq!(staging_entries_list.status(), 200);
-        let staging_entries: Vec<GetStagingEntryResponse> =
-            client.expect_success(staging_entries_list).await;
-
-        let current_staging_entry = staging_entries
-            .into_iter()
-            .filter(|entry| entry.staging_entry_id == created_staging_entry.staging_entry_id)
-            .max_by_key(|entry| entry.version)
-            .unwrap();
 
         // Assertions
         assert_eq!(
