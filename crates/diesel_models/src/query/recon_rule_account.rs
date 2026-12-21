@@ -47,8 +47,6 @@ impl ReconRuleAccount {
         })
     }
 
-    /// The account mappings of every rule of the given profiles, each with the profile
-    /// ID of its rule.
     pub async fn list_by_profile_ids(
         conn: &impl ReadConnection,
         profile_ids: Vec<String>,
