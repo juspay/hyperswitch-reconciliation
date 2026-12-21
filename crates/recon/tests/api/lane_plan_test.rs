@@ -5,8 +5,10 @@
 //! writes, and that a plan never includes another profile's rules.
 
 use common_enums::{BalanceDirection, StagingEntryProcessingMode};
+use diesel_models::StorageResult;
 use pretty_assertions::assert_eq;
-use recon::domain::recon_engine::lanes::load_profile_lane_plan;
+use recon::domain::recon_engine::lanes::{load_lane_plans, ProfileLanePlan};
+use storage_impl::Store;
 
 use crate::{
     api::{
@@ -36,6 +38,12 @@ pub async fn single_single_rule(
         vec![target_account_id.to_string()],
     )
     .await;
+}
+
+async fn load_profile_lane_plan(store: &Store, profile_id: &str) -> StorageResult<ProfileLanePlan> {
+    let mut lane_plans = load_lane_plans(store, vec![profile_id.to_string()]).await?;
+
+    Ok(lane_plans.remove(profile_id).unwrap_or_default())
 }
 
 #[tokio::test]

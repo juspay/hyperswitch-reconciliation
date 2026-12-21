@@ -127,15 +127,6 @@ pub async fn load_lane_plans(
         .collect())
 }
 
-pub async fn load_profile_lane_plan(
-    store: &Store,
-    profile_id: &str,
-) -> StorageResult<ProfileLanePlan> {
-    let mut lane_plans = load_lane_plans(store, vec![profile_id.to_string()]).await?;
-
-    Ok(lane_plans.remove(profile_id).unwrap_or_default())
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
