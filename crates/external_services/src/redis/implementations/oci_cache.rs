@@ -1,23 +1,16 @@
-//! OCI Cache
-
-use error_stack::Report;
-
 use super::connection::{self, ConnectionSettings};
 use crate::redis::{
     config::OciCacheConfig,
-    interfaces::{RedisConnection, RedisConnectionError, RedisInterface},
+    interfaces::{RedisClientResult, RedisConnection, RedisConnectionError, RedisInterface},
 };
 
-type Result<T, E> = core::result::Result<T, Report<E>>;
-
-/// OCI Cache client
 #[derive(Clone)]
 pub struct OciCacheClient {
     connection: RedisConnection,
 }
 
 impl OciCacheClient {
-    pub async fn new(config: &OciCacheConfig) -> Result<Self, RedisConnectionError> {
+    pub async fn new(config: &OciCacheConfig) -> RedisClientResult<Self, RedisConnectionError> {
         let connection = connection::connect(ConnectionSettings {
             host: &config.host,
             port: config.port,
@@ -34,7 +27,7 @@ impl OciCacheClient {
 }
 
 impl RedisInterface for OciCacheClient {
-    fn connection(&self) -> Result<RedisConnection, RedisConnectionError> {
+    fn connection(&self) -> RedisClientResult<RedisConnection, RedisConnectionError> {
         Ok(self.connection.clone())
     }
 }

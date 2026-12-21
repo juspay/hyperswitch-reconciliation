@@ -2180,6 +2180,7 @@ dependencies = [
  "common_types",
  "common_utils",
  "error-stack",
+ "futures",
  "hyper",
  "hyperswitch_masking",
  "invokr_sdk",

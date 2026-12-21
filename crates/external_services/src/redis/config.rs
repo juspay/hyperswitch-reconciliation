@@ -1,6 +1,8 @@
 //! Redis configuration
 
 use async_trait::async_trait;
+use error_stack::Report;
+use futures::future::OptionFuture;
 use masking::Secret;
 use recon_interfaces::secrets_interface::{
     secret_handler::SecretsHandler,
@@ -9,7 +11,7 @@ use recon_interfaces::secrets_interface::{
 };
 use serde::Deserialize;
 
-type Result<T, E> = core::result::Result<T, error_stack::Report<E>>;
+type RedisConfigResult<T, E> = Result<T, Report<E>>;
 
 /// Configuration for Redis backends
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -31,7 +33,7 @@ pub enum RedisConfig {
 
 impl RedisConfig {
     /// Validates the Redis configuration
-    pub fn validate(&self) -> core::result::Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::AwsElasticache { aws_elasticache } => aws_elasticache.validate(),
             Self::OciCache { oci_cache } => oci_cache.validate(),
@@ -64,7 +66,7 @@ pub struct AwsElastiCacheConfig {
 
 impl AwsElastiCacheConfig {
     /// Validates the Amazon ElastiCache configuration
-    pub fn validate(&self) -> core::result::Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if self.host.trim().is_empty() {
             return Err("Amazon ElastiCache host cannot be empty".to_string());
         }
@@ -93,7 +95,7 @@ pub struct OciCacheConfig {
 
 impl OciCacheConfig {
     /// Validates the OCI Cache configuration
-    pub fn validate(&self) -> core::result::Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if self.host.trim().is_empty() {
             return Err("OCI Cache host cannot be empty".to_string());
         }
@@ -127,7 +129,7 @@ pub struct SelfHostedRedisConfig {
 
 impl SelfHostedRedisConfig {
     /// Validates the self-hosted Redis configuration
-    pub fn validate(&self) -> core::result::Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if self.host.trim().is_empty() {
             return Err("Redis host cannot be empty".to_string());
         }
@@ -149,15 +151,16 @@ impl SecretsHandler for RedisConfig {
     async fn convert_to_raw_secret(
         value: SecretStateContainer<Self, SecuredSecret>,
         secret_management_client: &dyn SecretManagementInterface,
-    ) -> Result<SecretStateContainer<Self, RawSecret>, SecretsManagementError> {
+    ) -> RedisConfigResult<SecretStateContainer<Self, RawSecret>, SecretsManagementError> {
         let config = match value.get_inner().clone() {
             Self::AwsElasticache { aws_elasticache } => {
-                let auth_token = match aws_elasticache.auth_token {
-                    Some(auth_token) => {
-                        Some(secret_management_client.get_secret(auth_token).await?)
-                    }
-                    None => None,
-                };
+                let auth_token = OptionFuture::from(
+                    aws_elasticache
+                        .auth_token
+                        .map(|auth_token| secret_management_client.get_secret(auth_token)),
+                )
+                .await
+                .transpose()?;
                 Self::AwsElasticache {
                     aws_elasticache: AwsElastiCacheConfig {
                         auth_token,
@@ -166,10 +169,13 @@ impl SecretsHandler for RedisConfig {
                 }
             }
             Self::SelfHosted { self_hosted } => {
-                let password = match self_hosted.password {
-                    Some(password) => Some(secret_management_client.get_secret(password).await?),
-                    None => None,
-                };
+                let password = OptionFuture::from(
+                    self_hosted
+                        .password
+                        .map(|password| secret_management_client.get_secret(password)),
+                )
+                .await
+                .transpose()?;
                 Self::SelfHosted {
                     self_hosted: SelfHostedRedisConfig {
                         password,

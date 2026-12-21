@@ -1,23 +1,20 @@
 //! Amazon ElastiCache (Redis or Valkey engine)
 
-use error_stack::Report;
-
 use super::connection::{self, ConnectionSettings};
 use crate::redis::{
     config::AwsElastiCacheConfig,
-    interfaces::{RedisConnection, RedisConnectionError, RedisInterface},
+    interfaces::{RedisClientResult, RedisConnection, RedisConnectionError, RedisInterface},
 };
 
-type Result<T, E> = core::result::Result<T, Report<E>>;
-
-/// Amazon ElastiCache client
 #[derive(Clone)]
 pub struct AwsElastiCacheClient {
     connection: RedisConnection,
 }
 
 impl AwsElastiCacheClient {
-    pub async fn new(config: &AwsElastiCacheConfig) -> Result<Self, RedisConnectionError> {
+    pub async fn new(
+        config: &AwsElastiCacheConfig,
+    ) -> RedisClientResult<Self, RedisConnectionError> {
         let connection = connection::connect(ConnectionSettings {
             host: &config.host,
             port: config.port,
@@ -34,7 +31,7 @@ impl AwsElastiCacheClient {
 }
 
 impl RedisInterface for AwsElastiCacheClient {
-    fn connection(&self) -> Result<RedisConnection, RedisConnectionError> {
+    fn connection(&self) -> RedisClientResult<RedisConnection, RedisConnectionError> {
         Ok(self.connection.clone())
     }
 }

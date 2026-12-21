@@ -1,5 +1,3 @@
-//! Redis implementations
-
 pub mod aws_elasticache;
 mod connection;
 pub mod noop;

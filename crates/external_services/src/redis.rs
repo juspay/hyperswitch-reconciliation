@@ -1,5 +1,3 @@
-//! Redis (Amazon ElastiCache, OCI Cache, self-hosted, Noop)
-
 pub mod config;
 pub mod handlers;
 pub mod implementations;

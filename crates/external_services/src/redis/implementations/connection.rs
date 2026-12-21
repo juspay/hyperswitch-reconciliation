@@ -1,12 +1,10 @@
 //! Connection setup shared by every backend: they all speak the Redis protocol.
 
 use ::redis::IntoConnectionInfo;
-use error_stack::{Report, ResultExt};
+use error_stack::ResultExt;
 use masking::{PeekInterface, Secret};
 
-use crate::redis::interfaces::{RedisConnection, RedisConnectionError};
-
-type Result<T, E> = core::result::Result<T, Report<E>>;
+use crate::redis::interfaces::{RedisClientResult, RedisConnection, RedisConnectionError};
 
 /// What a backend's own configuration comes down to on the wire
 pub(super) struct ConnectionSettings<'a> {
@@ -20,7 +18,7 @@ pub(super) struct ConnectionSettings<'a> {
 
 pub(super) async fn connect(
     settings: ConnectionSettings<'_>,
-) -> Result<RedisConnection, RedisConnectionError> {
+) -> RedisClientResult<RedisConnection, RedisConnectionError> {
     if settings.tls_enabled {
         // The `redis` crate takes the process-level rustls provider, and rustls cannot pick one
         // by itself here because both `aws-lc-rs` and `ring` are compiled in: without this the
@@ -37,7 +35,7 @@ pub(super) async fn connect(
 /// Credentials are set on the settings, not in the URL, so they need no percent-encoding.
 fn connection_info(
     settings: &ConnectionSettings<'_>,
-) -> Result<::redis::ConnectionInfo, RedisConnectionError> {
+) -> RedisClientResult<::redis::ConnectionInfo, RedisConnectionError> {
     let scheme = if settings.tls_enabled {
         "rediss"
     } else {
@@ -60,7 +58,9 @@ fn connection_info(
 
 /// With a CA certificate file configured, the server certificate is verified against it instead
 /// of the platform's trusted CA roots.
-fn client(settings: &ConnectionSettings<'_>) -> Result<::redis::Client, RedisConnectionError> {
+fn client(
+    settings: &ConnectionSettings<'_>,
+) -> RedisClientResult<::redis::Client, RedisConnectionError> {
     let connection_info = connection_info(settings)?;
 
     match settings.tls_ca_certificate_path {
