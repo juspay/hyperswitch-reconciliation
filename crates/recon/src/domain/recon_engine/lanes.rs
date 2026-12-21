@@ -1,28 +1,14 @@
-//! Reconciliation lanes: which pending inputs must wait for each other.
-//!
-//! Two inputs must be processed one after the other when they can reach the same rule,
-//! because that rule's transactions and expectations are the data they share. A lane is
-//! a group of such inputs. Inputs of different lanes are independent.
-//!
-//! Lanes are built from `recon_rule_account`, the index rule resolution uses to find the
-//! rules an input can reach. Every rule counts, active or not, because rule resolution
-//! does not filter on `is_active`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use diesel_models::StorageResult;
 use storage_impl::{recon_rule_account::ReconRuleAccountReadInterface, Store};
 
-/// The role an account plays for an input: Transaction inputs arrive on a rule's source
-/// account, Confirmation inputs on a rule's target account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LaneRole {
     Source,
     Target,
 }
 
-/// What decides an input's lane: its account and the role the account plays for it.
-/// The same account in the other role is a different key.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LaneKey {
     pub account_id: String,
@@ -49,11 +35,6 @@ pub struct ProfileLanePlan {
 }
 
 impl ProfileLanePlan {
-    /// `rule_keys` holds one `(rule_id, key)` pair per rule account mapping, in any order.
-    ///
-    /// A rule's keys always end up in one lane, and rules that have a key in common end
-    /// up in the same lane. Lanes are ordered by their smallest key, so the same
-    /// mappings always give the same plan.
     pub fn build(rule_keys: impl IntoIterator<Item = (String, LaneKey)>) -> Self {
         let mut keys_of_each_rule: BTreeMap<String, BTreeSet<LaneKey>> = BTreeMap::new();
         for (rule_id, key) in rule_keys {
@@ -75,15 +56,12 @@ impl ProfileLanePlan {
         &self.lanes
     }
 
-    /// `None` when no rule of the profile covers this account in this role.
     pub fn lane_for(&self, account_id: &str, role: impl Into<LaneRole>) -> Option<&Lane> {
         let key = LaneKey::new(account_id, role);
         self.lanes.iter().find(|lane| lane.keys.contains(&key))
     }
 }
 
-/// Joins the rule's keys with every existing group they touch, leaving the other groups
-/// as they were.
 fn merge_rule_into_groups(
     key_groups: Vec<BTreeSet<LaneKey>>,
     keys_of_rule: BTreeSet<LaneKey>,
@@ -101,7 +79,6 @@ fn merge_rule_into_groups(
     untouched_groups
 }
 
-/// The lane plan of each given profile that has rules, loaded with one query.
 pub async fn load_lane_plans(
     store: &Store,
     profile_ids: Vec<String>,
@@ -125,15 +102,6 @@ pub async fn load_lane_plans(
         .into_iter()
         .map(|(profile_id, rule_keys)| (profile_id, ProfileLanePlan::build(rule_keys)))
         .collect())
-}
-
-pub async fn load_profile_lane_plan(
-    store: &Store,
-    profile_id: &str,
-) -> StorageResult<ProfileLanePlan> {
-    let mut lane_plans = load_lane_plans(store, vec![profile_id.to_string()]).await?;
-
-    Ok(lane_plans.remove(profile_id).unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -207,7 +175,6 @@ mod tests {
 
     #[test]
     fn sharing_is_transitive_across_rules() {
-        // r1 and r2 share source A, r2 and r3 share target C, so D joins A's lane.
         let plan = plan(&[
             ("r1", "A", &["B"]),
             ("r2", "A", &["C"]),
