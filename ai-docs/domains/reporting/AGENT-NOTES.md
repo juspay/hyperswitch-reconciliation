@@ -7,7 +7,7 @@
 1. Validates the time range before any DB/user/FaaS calls; invalid ranges return 400.
 2. Transaction/exception reports look up `rule_id` scoped to the caller's profile (`ReconRuleInterface::find_recon_rule_by_profile_id_and_rule_id`) - 404s if it doesn't exist or belongs to a different profile. Transaction-flow reports instead look up `flow_config_id` scoped to the profile (`FlowConfigReadInterface::find_flow_config_by_profile_id_and_flow_config_id`) - 404 (`FlowConfigNotFound`) if missing. Inactive flow configs are allowed, so reports can still cover a flow that has been switched off. The report's rule is the flow config's `anchor_rule_id`; recon also loads the profile's link configs to compute `max_legs` (`utils::flow_config::longest_rule_chain`).
 3. For transaction/exception reports only, computes the aging cutoff as of now (`rule.aging_config.missing_before(date_time::now())`). Transaction-flow reports do not compute or send an aging cutoff.
-4. Resolves the caller's own email (`UserInterface::get_user_by_id`) and merges it with the request's `emails` using a `HashSet` to deduplicate recipients.
+4. Resolves the caller's own email (`UserInterface::get_user_by_id`) and uses it as the only report recipient.
 5. Builds the corresponding Lambda payload (`domain/reporting.rs`) and invokes the configured function (`ReportConfig::function_name`, `config.rs`) via `state.faas.invoke_event`.
 
 The Lambda queries the DB itself and produces the report - `recon` only ever hands it a filter/context payload, never rows.
@@ -33,7 +33,7 @@ HTTP 200 means the asynchronous invocation was accepted, not that report generat
 - The transaction-flow request takes `flow_config_id`, not `rule_id`. The control center still sends `rule_id` alongside it; serde ignores the unknown field, and the rule always comes from the flow config's anchor rule
 - `max_legs` counts rules on the longest chain from the anchor rule. Link config IDs in the adjacency that no longer exist in the profile add no leg instead of failing the request
 - The transaction-flow URL is `/report/transaction_flows` (plural, snake_case); its request uses top-level `start_time`/`end_time` because `TimeRange` is flattened, not a nested `time_range` object
-- The caller's own email is always added to the outbound Lambda payload's `emails`, even if the request sent none - the request field is optional, the payload's is never empty
+- The outbound Lambda payload's `emails` contains only the caller's own email; report requests do not accept additional recipients
 - `aging_less_than` is an outbound transaction/exception payload field, not a request filter - `AgingConfig::missing_before(now)` computes it, and it can be `None` for a rule with no aging config; transaction-flow payloads omit the field entirely
 - `end_time` in the request is optional and defaults to now when omitted; the Lambda payload always carries both `start_time` and `end_time` explicitly
 - A failed Lambda invoke fails the request (500, `ReportError::LambdaInvocationFailed`) rather than being logged and ignored

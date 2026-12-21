@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use api_models::recon_rule::aging_config::AgingConfigApiRequest;
 use api_models::reporting::{
     ExceptionReportFilters, TransactionFlowReportRequest, TransactionReportFilters,
@@ -61,7 +59,6 @@ async fn test_trigger_report_success(#[case] path: &str) {
             .json(&ExceptionReportFilters {
                 time_range: time_range(),
                 rule_id,
-                emails: HashSet::new(),
             })
             .send()
             .await
@@ -72,7 +69,6 @@ async fn test_trigger_report_success(#[case] path: &str) {
             .json(&TransactionReportFilters {
                 time_range: time_range(),
                 rule_id,
-                emails: HashSet::new(),
             })
             .send()
             .await
@@ -94,7 +90,6 @@ async fn test_trigger_report_rule_not_found() {
         .json(&TransactionReportFilters {
             time_range: time_range(),
             rule_id: "recon_rule_does_not_exist".to_string(),
-            emails: HashSet::new(),
         })
         .send()
         .await;
@@ -119,7 +114,6 @@ async fn test_trigger_report_defaults_end_time_to_now() {
                 end_time: None,
             },
             rule_id,
-            emails: HashSet::new(),
         })
         .send()
         .await;
@@ -141,7 +135,6 @@ async fn test_trigger_transaction_flow_report() {
         .json(&TransactionFlowReportRequest {
             time_range: time_range(),
             flow_config_id: flow_config.flow_config_id,
-            emails: HashSet::new(),
         })
         .send()
         .await;
@@ -162,7 +155,6 @@ async fn test_trigger_transaction_flow_report_flow_config_not_found() {
         .json(&TransactionFlowReportRequest {
             time_range: time_range(),
             flow_config_id: "flow_cfg_does_not_exist".to_string(),
-            emails: HashSet::new(),
         })
         .send()
         .await;
