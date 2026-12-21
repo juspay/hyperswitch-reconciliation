@@ -22,6 +22,7 @@ use diesel_models::{
     entry::{Entry, EntryNew, ExpectedEntryUpdateInternal},
     errors::DatabaseError,
     metadata_schema::MetadataSchema,
+    query::account_balance::AccountBalanceAccumulator,
     search_duplicate::SearchDuplicateNew,
     search_entry_key::SearchEntryKeyNew,
     search_expectation::SearchExpectationNew,
@@ -516,6 +517,8 @@ impl ReconEngine for OneToOneManySingleV1 {
         match context {
             ManyToOneTransactionContext::ExpectedSourceAppend(context) => conn
                 .transaction(|txn| async move {
+                    let mut balances = AccountBalanceAccumulator::new();
+
                     StagingEntry::update_by_id(
                         &txn,
                         &context.staging_entry_archive.0.id,
@@ -548,10 +551,14 @@ impl ReconEngine for OneToOneManySingleV1 {
                             *e.current_context()
                         })?;
 
-                    context.new_source_entry.insert(&txn).await.map_err(|e| {
-                        logging::error!("Failed to insert new source entry: {:?}", e);
-                        *e.current_context()
-                    })?;
+                    context
+                        .new_source_entry
+                        .insert_deferred(&txn, &mut balances)
+                        .await
+                        .map_err(|e| {
+                            logging::error!("Failed to insert new source entry: {:?}", e);
+                            *e.current_context()
+                        })?;
 
                     SearchEntryKeyNew::batch_insert(context.new_search_entry_keys, &txn)
                         .await
@@ -560,14 +567,20 @@ impl ReconEngine for OneToOneManySingleV1 {
                             *e.current_context()
                         })?;
 
-                    Entry::update_expected_for_source_append(
+                    Entry::update_expected_for_source_append_deferred(
                         &txn,
                         &context.expected_entry_update.0.convert(),
                         context.expected_entry_update.1,
+                        &mut balances,
                     )
                     .await
                     .map_err(|e| {
                         logging::error!("Failed to update expected entry: {:?}", e);
+                        *e.current_context()
+                    })?;
+
+                    balances.flush(&txn).await.map_err(|e| {
+                        logging::error!("Failed to apply account balance changes: {:?}", e);
                         *e.current_context()
                     })?;
 
@@ -588,11 +601,14 @@ impl ReconEngine for OneToOneManySingleV1 {
                 .change_context(ProcessingError::DatabaseError),
             ManyToOneTransactionContext::ExistingSearchGroup(context) => {
                 conn.transaction(|txn| async move {
+                    let mut balances = AccountBalanceAccumulator::new();
+
                     state
                         .store
-                        .discard_transaction_with_entries_and_expectations(
+                        .discard_transaction_with_entries_and_expectations_deferred(
                             &txn,
                             context.transaction_archive.convert(),
+                            &mut balances,
                         )
                         .await
                         .map_err(|e| {
@@ -633,12 +649,16 @@ impl ReconEngine for OneToOneManySingleV1 {
                             *e.current_context()
                         })?;
 
-                    EntryNew::batch_insert_chunked(&txn, context.new_entries)
-                        .await
-                        .map_err(|e| {
-                            logging::error!("Failed to batch insert entries: {:?}", e);
-                            *e.current_context()
-                        })?;
+                    EntryNew::batch_insert_chunked_deferred(
+                        &txn,
+                        context.new_entries,
+                        &mut balances,
+                    )
+                    .await
+                    .map_err(|e| {
+                        logging::error!("Failed to batch insert entries: {:?}", e);
+                        *e.current_context()
+                    })?;
 
                     SearchEntryKeyNew::batch_insert(context.new_search_entry_keys, &txn)
                         .await
@@ -661,6 +681,11 @@ impl ReconEngine for OneToOneManySingleV1 {
                         })?;
                     }
 
+                    balances.flush(&txn).await.map_err(|e| {
+                        logging::error!("Failed to apply account balance changes: {:?}", e);
+                        *e.current_context()
+                    })?;
+
                     let db_transaction =
                         context.new_transaction.insert(&txn).await.map_err(|e| {
                             logging::error!("Failed to insert transaction: {:?}", e);
@@ -674,6 +699,8 @@ impl ReconEngine for OneToOneManySingleV1 {
             }
             ManyToOneTransactionContext::NewSearchGroup(context) => {
                 conn.transaction(|txn| async move {
+                    let mut balances = AccountBalanceAccumulator::new();
+
                     StagingEntry::update_by_id(
                         &txn,
                         &context.staging_entry_archive.0.id,
@@ -707,12 +734,16 @@ impl ReconEngine for OneToOneManySingleV1 {
                             *e.current_context()
                         })?;
 
-                    EntryNew::batch_insert_chunked(&txn, context.new_entries)
-                        .await
-                        .map_err(|e| {
-                            logging::error!("Failed to batch insert entries: {:?}", e);
-                            *e.current_context()
-                        })?;
+                    EntryNew::batch_insert_chunked_deferred(
+                        &txn,
+                        context.new_entries,
+                        &mut balances,
+                    )
+                    .await
+                    .map_err(|e| {
+                        logging::error!("Failed to batch insert entries: {:?}", e);
+                        *e.current_context()
+                    })?;
 
                     SearchEntryKeyNew::batch_insert(context.new_search_entry_keys, &txn)
                         .await
@@ -730,6 +761,11 @@ impl ReconEngine for OneToOneManySingleV1 {
 
                     context.new_search_group.insert(&txn).await.map_err(|e| {
                         logging::error!("Failed to insert search group: {:?}", e);
+                        *e.current_context()
+                    })?;
+
+                    balances.flush(&txn).await.map_err(|e| {
+                        logging::error!("Failed to apply account balance changes: {:?}", e);
                         *e.current_context()
                     })?;
 
@@ -762,11 +798,14 @@ impl ReconEngine for OneToOneManySingleV1 {
                 ))?;
 
         conn.transaction(|txn| async move {
+            let mut balances = AccountBalanceAccumulator::new();
+
             state
                 .store
-                .discard_transaction_with_entries_and_expectations(
+                .discard_transaction_with_entries_and_expectations_deferred(
                     &txn,
                     context.transaction_archive.convert(),
+                    &mut balances,
                 )
                 .await
                 .map_err(|e| {
@@ -807,7 +846,7 @@ impl ReconEngine for OneToOneManySingleV1 {
                     *e.current_context()
                 })?;
 
-            EntryNew::batch_insert_chunked(&txn, context.new_entries)
+            EntryNew::batch_insert_chunked_deferred(&txn, context.new_entries, &mut balances)
                 .await
                 .map_err(|e| {
                     logging::error!("Failed to batch insert entries: {:?}", e);
@@ -834,6 +873,11 @@ impl ReconEngine for OneToOneManySingleV1 {
                     *e.current_context()
                 })?;
             }
+
+            balances.flush(&txn).await.map_err(|e| {
+                logging::error!("Failed to apply account balance changes: {:?}", e);
+                *e.current_context()
+            })?;
 
             let db_transaction = context.new_transaction.insert(&txn).await.map_err(|e| {
                 logging::error!("Failed to insert transaction: {:?}", e);
