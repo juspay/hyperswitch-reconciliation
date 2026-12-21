@@ -1,6 +1,3 @@
-//! The background processor's settings, changed at runtime through the status API.
-//! They live in memory and return to their defaults when the application restarts.
-
 use std::time::Duration;
 
 use common_enums::{ReconProcessingMode, ReconProcessorStatus};
@@ -40,7 +37,6 @@ impl Default for ReconProcessorSettings {
     }
 }
 
-/// What the lane scheduler is doing, as of its last step. Empty in global mode.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReconProcessorActivity {
     pub lanes_being_worked: Vec<Lane>,
@@ -48,7 +44,6 @@ pub struct ReconProcessorActivity {
     pub last_discovery_at: Option<PrimitiveDateTime>,
 }
 
-/// How the rest of the application reaches the background processor.
 #[derive(Clone)]
 pub struct ReconProcessorHandle {
     settings: watch::Sender<ReconProcessorSettings>,
@@ -69,13 +64,10 @@ impl ReconProcessorHandle {
         self.activity.borrow().clone()
     }
 
-    /// The processor task holds the other end of the settings for as long as it lives.
     pub fn processor_is_alive(&self) -> bool {
         self.settings.receiver_count() > 0
     }
 
-    /// Lets the lane scheduler rediscover lanes right away after a rule was created or
-    /// updated, and not only at its next discovery interval.
     pub fn note_rule_change(&self) {
         self.rule_changes.send_modify(|rule_change_count| {
             *rule_change_count = rule_change_count.wrapping_add(1)
@@ -83,7 +75,6 @@ impl ReconProcessorHandle {
     }
 }
 
-/// The handle for the application, with the processor's ends of the same channels.
 pub fn recon_processor_channels() -> (
     ReconProcessorHandle,
     ProcessorSwitches,
@@ -106,8 +97,6 @@ pub fn recon_processor_channels() -> (
     (handle, switches, activity)
 }
 
-/// The processor's view of its settings and of rule changes, both of which change
-/// while it runs.
 #[derive(Clone)]
 pub struct ProcessorSwitches {
     settings: watch::Receiver<ReconProcessorSettings>,
@@ -131,7 +120,6 @@ impl ProcessorSwitches {
         *self.rule_changes.borrow()
     }
 
-    /// Fails once the settings can no longer change, which only happens at shutdown.
     pub async fn wait_for_settings_change(&mut self) -> Result<(), watch::error::RecvError> {
         self.settings.changed().await
     }

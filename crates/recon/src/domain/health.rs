@@ -30,8 +30,6 @@ pub async fn check(
                 .health_check()
                 .await
                 .change_context(HealthCheckError::UserClientUnreachable),
-            // Only a processor task, and the lane turns it starts, hold receivers on its channel,
-            // so zero means it died.
             // An admin-stopped processor is still healthy; its run state is on the status API.
             ReconHealthComponent::ReconProcessor => {
                 if state.recon_processor.processor_is_alive() {

@@ -1,8 +1,8 @@
 use api_models::recon_engine::{
     ProcessorActivityResponse, ProcessorStatusRequest, ProcessorStatusResponse,
-    ReconTriggerResponse, MAX_ACTIVE_LANES,
+    ReconTriggerResponse,
 };
-use common_enums::{DieselStagingEntryStatus, ReconProcessingMode};
+use common_enums::ReconProcessingMode;
 use common_types::staging_entry::status::DomainStagingEntryStatus;
 use error_stack::ResultExt;
 use recon_env::logging;
@@ -20,6 +20,8 @@ use crate::{
     types::ApplicationResponse,
     utils::recon_engine::{duration_from_millis, lane_to_api_response, whole_millis},
 };
+
+const MAX_ACTIVE_LANES: u16 = 64;
 
 pub async fn process_staging_entry(
     state: AppState,
@@ -139,7 +141,7 @@ pub async fn get_processor_status(
         activity: ProcessorActivityResponse {
             lanes_being_worked: activity
                 .lanes_being_worked
-                .iter()
+                .into_iter()
                 .map(lane_to_api_response)
                 .collect(),
             lanes_waiting,
@@ -185,8 +187,6 @@ pub async fn recon_processor_v2(
     logging::info!("Recon processor task exiting");
 }
 
-/// Ends early when a setting changes, so that stopping or switching mode takes effect
-/// at once instead of after the pause.
 async fn pause_until_settings_change(switches: &mut ProcessorSwitches) {
     let idle_poll_interval = switches.current().idle_poll_interval;
 
@@ -197,44 +197,17 @@ async fn pause_until_settings_change(switches: &mut ProcessorSwitches) {
 }
 
 async fn process_oldest_pending_staging_entry(state: &AppState, switches: &mut ProcessorSwitches) {
-    const BATCH_SIZE: u16 = 1; // Keep 1 for now due to transaction/confirmation race safety
-
-    logging::info!("Recon processor is running...");
-    // Reduced batch size to 1 to prevent race conditions between transaction and confirmation processing
-    // When both are processed concurrently, confirmations may not find expected entries created by transactions
-    match state
-        .store
-        .list_all_staging_entries(Some(DieselStagingEntryStatus::Pending), BATCH_SIZE)
-        .await
-    {
-        Ok(staging_entries) if staging_entries.is_empty() => {
-            logging::info!("No pending staging entries to process, sleeping...");
-            // Wait a bit before next iteration if empty
-            pause_until_settings_change(switches).await;
+    match state.store.find_oldest_pending().await {
+        Ok(Some(staging_entry)) => {
+            if let Err(error) =
+                Box::pin(process_staging_entry_core_v2(state, staging_entry, true)).await
+            {
+                logging::error!("Failed to process the oldest pending staging entry: {error:?}");
+            }
         }
-        Ok(staging_entries) => {
-            logging::info!("Found {} pending staging entries", staging_entries.len());
-
-            // Process each staging entry individually
-            let futures: Vec<_> = staging_entries
-                .into_iter()
-                .map(|staging_entry| {
-                    let state_clone = state.clone();
-                    async move {
-                        Box::pin(async move {
-                            process_staging_entry_core_v2(&state_clone, staging_entry, true).await
-                        })
-                        .await
-                    }
-                })
-                .collect();
-
-            // Wait for all entries to complete
-            futures::future::join_all(futures).await;
-        }
-        Err(e) => {
-            logging::error!("Failed to list staging entries: {}", e);
-            // Wait a bit before next iteration if error
+        Ok(None) => pause_until_settings_change(switches).await,
+        Err(error) => {
+            logging::error!("Failed to find the oldest pending staging entry: {error:?}");
             pause_until_settings_change(switches).await;
         }
     }

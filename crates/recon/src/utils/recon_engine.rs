@@ -23,13 +23,13 @@ pub fn whole_millis(duration: Duration) -> ReconEngineResult<u64> {
     u64::try_from(duration.as_millis()).change_context(ReconEngineError::InternalServerError)
 }
 
-pub fn lane_to_api_response(lane: &Lane) -> ProcessorLaneResponse {
+pub fn lane_to_api_response(lane: Lane) -> ProcessorLaneResponse {
     ProcessorLaneResponse {
         keys: lane
             .keys
-            .iter()
+            .into_iter()
             .map(|key| ProcessorLaneKeyResponse {
-                account_id: key.account_id.clone(),
+                account_id: key.account_id,
                 processing_mode: key.role.into(),
             })
             .collect(),

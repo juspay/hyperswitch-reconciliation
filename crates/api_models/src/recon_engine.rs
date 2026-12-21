@@ -26,7 +26,6 @@ pub struct ProcessorStatusResponse {
     pub activity: ProcessorActivityResponse,
 }
 
-/// What the processor is doing in `lanes` mode, as of its last step. Empty in `global` mode.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ProcessorActivityResponse {
     pub lanes_being_worked: Vec<ProcessorLaneResponse>,
@@ -36,7 +35,6 @@ pub struct ProcessorActivityResponse {
     pub last_discovery_at: Option<PrimitiveDateTime>,
 }
 
-/// A lane: the accounts whose pending entries are processed one at a time.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ProcessorLaneResponse {
     pub keys: Vec<ProcessorLaneKeyResponse>,
@@ -48,29 +46,19 @@ pub struct ProcessorLaneKeyResponse {
     pub processing_mode: StagingEntryProcessingMode,
 }
 
-/// The most lanes the processor will work at the same time.
-pub const MAX_ACTIVE_LANES: u16 = 64;
-
-/// Only the fields that are present are changed. All of them are held in memory and
-/// return to their defaults when the application restarts.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessorStatusRequest {
     pub status: Option<ReconProcessorStatus>,
     pub processing_mode: Option<ReconProcessingMode>,
-    /// How many lanes are processed at the same time in `lanes` mode.
-    #[schema(value_type = Option<u16>, minimum = 1, maximum = 64)]
+    #[schema(value_type = Option<u16>, minimum = 1)]
     pub max_active_lanes: Option<NonZeroU16>,
-    /// `global` mode: pause after finding nothing pending.
     #[schema(value_type = Option<u32>, minimum = 1)]
     pub idle_poll_interval_ms: Option<NonZeroU32>,
-    /// `lanes` mode: lanes that newly have pending entries are noticed at least this often.
     #[schema(value_type = Option<u32>, minimum = 1)]
     pub discovery_interval_ms: Option<NonZeroU32>,
-    /// `lanes` mode: shortest pause between discoveries when a slot is free and no lane is waiting.
     #[schema(value_type = Option<u32>, minimum = 1)]
     pub min_discovery_gap_ms: Option<NonZeroU32>,
-    /// `lanes` mode: how long a lane works before it lets a waiting lane have its slot.
     #[schema(value_type = Option<u32>, minimum = 1)]
     pub lane_turn_budget_ms: Option<NonZeroU32>,
 }

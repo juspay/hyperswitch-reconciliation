@@ -1175,7 +1175,6 @@ pub enum ReconProcessorStatus {
     Stopped,
 }
 
-/// How the background processor chooses the next pending staging entry.
 #[derive(
     Clone,
     Copy,
@@ -1193,10 +1192,8 @@ pub enum ReconProcessorStatus {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum ReconProcessingMode {
-    /// The oldest pending entry across all profiles, one at a time.
     #[default]
     Global,
-    /// The oldest pending entry of each lane, several lanes at a time.
     Lanes,
 }
 

@@ -56,9 +56,8 @@ impl ProfileLanePlan {
         &self.lanes
     }
 
-    pub fn lane_for(&self, account_id: &str, role: impl Into<LaneRole>) -> Option<&Lane> {
-        let key = LaneKey::new(account_id, role);
-        self.lanes.iter().find(|lane| lane.keys.contains(&key))
+    pub fn lane_for(&self, key: &LaneKey) -> Option<&Lane> {
+        self.lanes.iter().find(|lane| lane.keys.contains(key))
     }
 }
 
@@ -141,8 +140,7 @@ mod tests {
     }
 
     fn lane_of<'plan>(plan: &'plan ProfileLanePlan, key: &LaneKey) -> &'plan Lane {
-        plan.lane_for(&key.account_id, key.role)
-            .expect("key has a lane")
+        plan.lane_for(key).expect("key has a lane")
     }
 
     fn set<T: Ord + Clone>(items: &[T]) -> BTreeSet<T> {
@@ -231,11 +229,11 @@ mod tests {
         let plan = plan(&[("r1", "A", &["B"])]);
 
         let only_lane = &plan.lanes()[0];
-        assert_eq!(plan.lane_for("A", Transaction), Some(only_lane));
-        assert_eq!(plan.lane_for("B", Confirmation), Some(only_lane));
-        assert_eq!(plan.lane_for("A", Confirmation), None);
-        assert_eq!(plan.lane_for("B", Transaction), None);
-        assert_eq!(plan.lane_for("Z", Transaction), None);
+        assert_eq!(plan.lane_for(&txn("A")), Some(only_lane));
+        assert_eq!(plan.lane_for(&conf("B")), Some(only_lane));
+        assert_eq!(plan.lane_for(&conf("A")), None);
+        assert_eq!(plan.lane_for(&txn("B")), None);
+        assert_eq!(plan.lane_for(&txn("Z")), None);
     }
 
     #[test]
@@ -276,7 +274,7 @@ mod tests {
         let plan = ProfileLanePlan::build([]);
 
         assert!(plan.lanes().is_empty());
-        assert_eq!(plan.lane_for("A", Transaction), None);
+        assert_eq!(plan.lane_for(&txn("A")), None);
     }
 
     #[test]

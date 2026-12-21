@@ -1,5 +1,3 @@
-//! Lane work backed by pending staging entries.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use diesel_models::staging_entry::StagingEntry;
@@ -46,7 +44,7 @@ impl StagingEntryLaneWork {
         let accounts_and_modes: Vec<_> = lane
             .keys
             .iter()
-            .map(|key| (key.account_id.clone(), key.role.into()))
+            .map(|key| (key.account_id.as_str(), key.role.into()))
             .collect();
 
         self.state
@@ -76,13 +74,13 @@ impl StagingEntryLaneWork {
         }
 
         let profile_ids = pending_keys_of_each_profile.keys().cloned().collect();
-        let lane_plans = load_lane_plans(&self.state.store, profile_ids)
+        let mut lane_plans = load_lane_plans(&self.state.store, profile_ids)
             .await
             .change_context(LaneWorkError::Discovery)?;
 
         let mut pending_lanes = BTreeSet::new();
-        for (profile_id, pending_keys) in &pending_keys_of_each_profile {
-            let lane_plan = lane_plans.get(profile_id).cloned().unwrap_or_default();
+        for (profile_id, pending_keys) in pending_keys_of_each_profile {
+            let lane_plan = lane_plans.remove(&profile_id).unwrap_or_default();
             pending_lanes.extend(lanes_covering_keys(&lane_plan, pending_keys));
         }
 
@@ -106,17 +104,16 @@ impl StagingEntryLaneWork {
     }
 }
 
-/// The lanes that the pending keys belong to. A key no rule covers is a lane of its own.
 pub fn lanes_covering_keys(
     lane_plan: &ProfileLanePlan,
-    pending_keys: &[LaneKey],
+    pending_keys: Vec<LaneKey>,
 ) -> BTreeSet<Lane> {
     pending_keys
-        .iter()
-        .map(|key| match lane_plan.lane_for(&key.account_id, key.role) {
+        .into_iter()
+        .map(|key| match lane_plan.lane_for(&key) {
             Some(configured_lane) => configured_lane.clone(),
             None => Lane {
-                keys: BTreeSet::from([key.clone()]),
+                keys: BTreeSet::from([key]),
             },
         })
         .collect()
@@ -136,7 +133,6 @@ mod tests {
         }
     }
 
-    /// Rules `A → B` and `A → C`: one lane holding A as source, B and C as targets.
     fn plan_with_one_lane() -> ProfileLanePlan {
         ProfileLanePlan::build([
             ("r1".to_string(), LaneKey::new("A", LaneRole::Source)),
@@ -148,12 +144,12 @@ mod tests {
 
     #[test]
     fn pending_keys_of_one_lane_yield_that_lane_once() {
-        let pending_keys = [
+        let pending_keys = vec![
             LaneKey::new("A", LaneRole::Source),
             LaneKey::new("B", LaneRole::Target),
         ];
 
-        let lanes = lanes_covering_keys(&plan_with_one_lane(), &pending_keys);
+        let lanes = lanes_covering_keys(&plan_with_one_lane(), pending_keys);
 
         let configured_lane = pending_lane(&[
             ("A", LaneRole::Source),
@@ -165,12 +161,12 @@ mod tests {
 
     #[test]
     fn a_pending_key_no_rule_covers_is_a_lane_of_its_own() {
-        let pending_keys = [
+        let pending_keys = vec![
             LaneKey::new("A", LaneRole::Target),
             LaneKey::new("Z", LaneRole::Source),
         ];
 
-        let lanes = lanes_covering_keys(&plan_with_one_lane(), &pending_keys);
+        let lanes = lanes_covering_keys(&plan_with_one_lane(), pending_keys);
 
         assert_eq!(
             lanes,

@@ -12,8 +12,8 @@ use common_types::{
     units::MinorUnit,
 };
 use common_utils::chunking::chunked;
-use diesel::dsl::{case_when, count_star};
-use diesel::{debug_query, pg::Pg, prelude::*};
+use diesel::dsl::{case_when, count_star, exists};
+use diesel::{debug_query, expression::AsExpression, pg::Pg, prelude::*};
 use error_stack::ResultExt;
 use recon_env::logging;
 
@@ -341,19 +341,43 @@ impl StagingEntry {
         Ok(StagingEntryAccountViewPage { views, has_more })
     }
 
-    pub async fn list_all_staging_entries(
-        conn: &impl ReadConnection,
-        status: Option<DieselStagingEntryStatus>,
-        limit: u16,
-    ) -> StorageResult<Vec<Self>> {
-        let mut query = dsl::staging_entry
+    pub async fn find_oldest_pending(conn: &impl ReadConnection) -> StorageResult<Option<Self>> {
+        let query = dsl::staging_entry
+            .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
             .order(dsl::created_at.asc())
-            .limit(limit.into())
-            .into_boxed();
+            .limit(1);
 
-        if let Some(status_filter) = status {
-            query = query.filter(dsl::status.eq(status_filter));
-        }
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
+            query.get_result_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .optional()
+        .change_context(errors::DatabaseError::Others)
+        .attach_with(|| "Error while finding the oldest pending staging entry".to_string())
+    }
+
+    pub async fn list_pending_keys(
+        conn: &impl ReadConnection,
+    ) -> StorageResult<Vec<PendingStagingEntryKey>> {
+        let pending_keys_for_mode = |mode: StagingEntryProcessingMode| {
+            let pending_entries = dsl::staging_entry
+                .filter(dsl::account_id.eq(account::id))
+                .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
+                .filter(dsl::processing_mode.eq(mode));
+
+            account::table.filter(exists(pending_entries)).select((
+                account::profile_id,
+                account::id,
+                AsExpression::<diesel::dsl::SqlTypeOf<dsl::processing_mode>>::as_expression(mode),
+            ))
+        };
+
+        let query = pending_keys_for_mode(StagingEntryProcessingMode::Transaction).union_all(
+            pending_keys_for_mode(StagingEntryProcessingMode::Confirmation),
+        );
 
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
@@ -363,54 +387,7 @@ impl StagingEntry {
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_with(|| "Error while listing all staging entries".to_string())
-    }
-
-    /// The next account and processing mode with pending entries after `previous`, in
-    /// (account ID, processing mode) order. Calling it repeatedly with its own result
-    /// visits every such pair once, at the cost of one or two index seeks each, however
-    /// many entries are pending.
-    pub async fn find_next_pending_key(
-        conn: &impl ReadConnection,
-        previous: Option<&PendingStagingEntryKey>,
-    ) -> StorageResult<Option<PendingStagingEntryKey>> {
-        let first_pending_key = || {
-            dsl::staging_entry
-                .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
-                .order((dsl::account_id.asc(), dsl::processing_mode.asc()))
-                .select((dsl::profile_id, dsl::account_id, dsl::processing_mode))
-                .limit(1)
-                .into_boxed()
-        };
-
-        let places_to_look = match previous {
-            None => vec![first_pending_key()],
-            Some(previous) => vec![
-                first_pending_key()
-                    .filter(dsl::account_id.eq(previous.account_id.clone()))
-                    .filter(dsl::processing_mode.gt(previous.processing_mode)),
-                first_pending_key().filter(dsl::account_id.gt(previous.account_id.clone())),
-            ],
-        };
-
-        for query in places_to_look {
-            logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
-
-            let found: Vec<PendingStagingEntryKey> =
-                generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
-                    query.get_results_async(conn.inner()),
-                    generics::db_metrics::DatabaseOperation::Filter,
-                )
-                .await
-                .change_context(errors::DatabaseError::Others)
-                .attach("Error while finding the next account with pending staging entries")?;
-
-            if let Some(next_key) = found.into_iter().next() {
-                return Ok(Some(next_key));
-            }
-        }
-
-        Ok(None)
+        .attach("Error while listing pending staging entry keys")
     }
 
     pub async fn find_oldest_pending_by_account_and_processing_mode(

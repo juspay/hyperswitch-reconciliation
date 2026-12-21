@@ -1,9 +1,3 @@
-//! Runs the lanes that have pending inputs, several at a time.
-//!
-//! The scheduler discovers lanes with pending inputs, gives each a turn, and runs at
-//! most `max_active_lanes` turns at once. During a turn a lane processes its own inputs
-//! one after another, so a lane never has two inputs in flight.
-
 use std::collections::{BTreeSet, HashMap};
 
 use common_utils::date_time;
@@ -57,7 +51,6 @@ impl LaneScheduler {
         }
     }
 
-    /// Returns once lane processing is switched off and every started turn has finished.
     pub async fn run_while_lanes_are_enabled(mut self) {
         while self.switches.lanes_are_enabled() && !self.switches_closed {
             self.record_turns_that_have_finished();
@@ -164,9 +157,7 @@ impl LaneScheduler {
             Ok(finished) => finished,
             Err(turn_failure) => {
                 logging::error!("A lane turn stopped unexpectedly: {:?}", turn_failure);
-                // Dropped like a turn whose input failed, so that the next discovery
-                // brings the lane back instead of it restarting at once.
-                (turn_failure.id(), LaneTurnOutcome::NothingLeftPending)
+                (turn_failure.id(), LaneTurnOutcome::Failed)
             }
         };
         if let Some(lane) = self.lane_of_each_turn.remove(&turn_task_id) {
@@ -175,9 +166,6 @@ impl LaneScheduler {
     }
 }
 
-/// A turn ends between two inputs, never during one. It ends early when lane processing
-/// is switched off, when its budget is used up, or when the lane is no longer current
-/// because its rules changed.
 async fn take_a_turn(
     work: StagingEntryLaneWork,
     lane: Lane,
@@ -198,9 +186,7 @@ async fn take_a_turn(
             Ok(InputOutcome::NothingPending) => return LaneTurnOutcome::NothingLeftPending,
             Err(error) => {
                 logging::error!("Lane turn ended early for {:?}: {:?}", lane, error);
-                // The lane is dropped here and found again by the next discovery, which
-                // spaces out retries of an input that keeps failing.
-                return LaneTurnOutcome::NothingLeftPending;
+                return LaneTurnOutcome::Failed;
             }
         }
     }

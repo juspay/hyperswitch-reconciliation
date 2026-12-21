@@ -1,9 +1,3 @@
-//! Which lanes are waiting for a turn, and which are taking one.
-//!
-//! The queue follows the latest discovery: the lanes it returned are the current lanes.
-//! A lane keeps its keys for as long as its rules stay the same, so a lane that is no
-//! longer current is one whose rules changed or whose inputs are all processed.
-
 use std::collections::{BTreeSet, VecDeque};
 
 use crate::domain::recon_engine::lanes::Lane;
@@ -12,6 +6,7 @@ use crate::domain::recon_engine::lanes::Lane;
 pub enum LaneTurnOutcome {
     NothingLeftPending,
     MoreInputsPending,
+    Failed,
 }
 
 #[derive(Debug, Default)]
@@ -22,11 +17,6 @@ pub struct LaneQueue {
 }
 
 impl LaneQueue {
-    /// Waiting lanes that are still current keep their place, the others are removed,
-    /// and newly discovered lanes join at the back.
-    ///
-    /// A turn in progress is never redefined, so a discovered lane sharing a key with
-    /// one is left out. It is discovered again once that turn has ended.
     pub fn replace_with_discovered_lanes(&mut self, discovered_lanes: Vec<Lane>) {
         self.current_lanes = discovered_lanes.into_iter().collect();
 
@@ -63,7 +53,6 @@ impl LaneQueue {
         self.lanes_waiting_for_a_turn.len()
     }
 
-    /// The lane that has waited longest, if a slot is free for it.
     pub fn start_next_turn(&mut self, max_active_lanes: usize) -> Option<Lane> {
         if self.lanes_taking_a_turn.len() >= max_active_lanes {
             return None;
@@ -73,8 +62,6 @@ impl LaneQueue {
         Some(lane)
     }
 
-    /// A lane with more inputs goes to the back of the queue, unless its rules changed
-    /// during the turn. Then it is dropped, and the next discovery brings its new shape.
     pub fn turn_ended(&mut self, lane: Lane, outcome: LaneTurnOutcome) {
         self.lanes_taking_a_turn
             .retain(|lane_taking_a_turn| lane_taking_a_turn != &lane);
@@ -170,6 +157,18 @@ mod tests {
 
         assert_eq!(queue.start_next_turn(1), None);
         assert!(queue.has_a_free_slot_and_nothing_waiting(1));
+    }
+
+    #[test]
+    fn a_lane_whose_turn_failed_returns_only_with_the_next_discovery() {
+        let mut queue = queue_with(&[lane("A")]);
+        queue.start_next_turn(1);
+
+        queue.turn_ended(lane("A"), LaneTurnOutcome::Failed);
+        assert_eq!(queue.start_next_turn(1), None);
+
+        queue.replace_with_discovered_lanes(vec![lane("A")]);
+        assert_eq!(queue.start_next_turn(1), Some(lane("A")));
     }
 
     #[test]
