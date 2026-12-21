@@ -1,5 +1,3 @@
-//! A Redis or Valkey server run by hand - local Docker
-
 use super::connection::{self, ConnectionSettings};
 use crate::redis::{
     config::SelfHostedRedisConfig,

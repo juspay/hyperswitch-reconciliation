@@ -22,8 +22,6 @@ impl Default for RedisHandler {
 }
 
 impl RedisHandler {
-    /// Creates a Redis handler from configuration. Connects eagerly, so a wrong host fails
-    /// startup instead of the first command.
     pub async fn from_config(
         config: &RedisConfig,
     ) -> RedisClientResult<Self, RedisConnectionError> {

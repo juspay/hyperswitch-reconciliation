@@ -1,5 +1,3 @@
-//! No-op Redis implementation - local and CI, where no Redis is running
-
 use error_stack::Report;
 
 use crate::redis::interfaces::{

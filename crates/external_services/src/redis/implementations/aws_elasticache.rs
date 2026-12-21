@@ -1,5 +1,3 @@
-//! Amazon ElastiCache (Redis or Valkey engine)
-
 use super::connection::{self, ConnectionSettings};
 use crate::redis::{
     config::AwsElastiCacheConfig,
@@ -18,7 +16,6 @@ impl AwsElastiCacheClient {
         let connection = connection::connect(ConnectionSettings {
             host: &config.host,
             port: config.port,
-            // An auth token authenticates the `default` user.
             username: None,
             password: config.auth_token.as_ref(),
             tls_enabled: config.tls_enabled,
