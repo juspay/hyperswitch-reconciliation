@@ -301,6 +301,10 @@
 
 ## Testing Gotchas
 
+<!-- AI-UPDATED: 2026-11-10 - Sequential balance characterization for lane concurrency -->
+- **Balance baselines must include Matched components**: accounts expose ten debit/credit components, not eight. `expected_account_balances` on the existing recon fixture builder uses literal minor-unit totals after each step (unspecified components are zero), so archival/recreation cannot hide double application or leave residual balances. Do not derive expected totals using production balance-delta helpers.
+- **Entry fixture assertions use multiset semantics**: repeated identical expected entries must consume distinct actual rows; an `any()` check can silently accept an incorrect repeated-entry count.
+
 - **Status Transitions**: Test invalid status changes are rejected
 - **Concurrent Processing**: Test race conditions when processing same staging entry
 - **Balance Updates**: Verify correct debit/credit components updated based on entry type and status
