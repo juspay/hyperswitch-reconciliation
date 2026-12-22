@@ -148,9 +148,9 @@
   - Core logic: Update constructor calls to pass new field values
   - Schema regeneration: Run `diesel migration run` to update schema.rs automatically
   <!-- AI-UPDATED: 2025-01-04 - Added batch query pattern -->
-  - **Batch Query Pattern**: `list_all_staging_entries` bypasses profile scoping for system-wide operations
-    - Optional status filter: `Some(DieselStagingEntryStatus::Pending)` — its only caller wants pending entries, which is a single flat status; a caller wanting "every manual-review reason" would need the `to_domain_statuses()` fan-out and an `eq_any` instead
-    - Mandatory limit: `20` to control batch size (prevents unbounded queries)
+  - **Batch Query Pattern**: `StagingEntry::find_oldest_pending` bypasses profile scoping for system-wide operations
+    - Fixed status filter: `DieselStagingEntryStatus::Pending`, which is a single flat status; a caller wanting "every manual-review reason" would need the `to_domain_statuses()` fan-out and an `eq_any` instead
+    - Returns one entry (`LIMIT 1`): the background processor handles one staging entry at a time
     - Orders by `created_at ASC` to process oldest entries first (FIFO)
     - Security consideration: Only use for internal batch processing, not user-facing APIs
   <!-- AI-UPDATED: 2025-01-08 - Batch insert implementation -->

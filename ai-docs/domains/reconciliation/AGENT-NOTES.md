@@ -309,6 +309,17 @@
 - **Invariant: the flush must be the only `account` write inside an engine commit**: any helper that updates an account row earlier in the transaction takes its lock out of order and silently voids the deadlock guarantee. Grep for `update(account::table` before adding account writes; the only legitimate sites are `AccountBalanceAccumulator::flush` and the unrelated account metadata update API.
 - **Every transaction that writes entries flushes balances exactly once**: use the `_deferred` helpers with one `AccountBalanceAccumulator` and call `flush` after the last entry write. This holds for strategy commits and for the manual flows (void, manual post, force reconcile, manual reconciliation). Two flushes in one transaction can lock accounts out of order and deadlock with the processor. `EntryNew::insert` is the only wrapper left, for a single entry outside a larger transaction.
 - **Flush updates every touched account, even at net zero** (e.g. archive and re-create of an identical entry), so `last_modified_at` moves for every account the commit touched, matching the previous per-entry behaviour. Missing accounts fail the enclosing transaction (`DatabaseError::NotFound`); delta accumulation uses checked `i64` arithmetic and fails on overflow instead of wrapping.
+<!-- AI-UPDATED: 2026-12-06 - Reconciliation lane model (parallel recon Stage 3) -->
+- **Lanes are built from `recon_rule_account`, not from the strategy**: `recon_engine::lanes` groups `(account_id, role)` keys, where the role is source for Transaction inputs and target for Confirmation inputs, so that inputs able to reach the same rule share a lane. That index is what `rule_orchestration_v2` uses to find rules, so it is the relation that matters. It is assumed to be in sync with the strategy; a strategy update that changes accounts without re-syncing the rows makes both rule resolution and the lane plan follow the stale rows.
+- **Same account, other role, is a different lane key**: `A → B` and `B → C` (or `B → A`) are separate lanes even though both write account B's balance row. That is only safe because of the ordered balance flush above. Do not add account writes that bypass it.
+- **Lane plans include inactive rules and ignore triggers**: rule resolution does not filter on `is_active`, and trigger exclusivity is not provable, so both are deliberately not used to split lanes.
+<!-- AI-UPDATED: 2026-12-06 - Lane scheduler and processor runtime switches (parallel recon Stage 4) -->
+- **The background processor is controlled by one in-memory settings value**: `POST /recon_engine/processor/status` accepts optional `status`, `processing_mode` (`global` | `lanes`), `max_active_lanes` and four timings in milliseconds. Everything resets on restart to stopped, `global`, one lane and the default timings. `global` is the original oldest-first loop and is the fallback if lane processing misbehaves.
+- **Any code that creates or changes a recon rule must call `state.recon_processor.note_rule_change()`**: `core::recon_rule` does it after create and update. That is how the lane scheduler learns that lanes may have a new shape; without it a change is only noticed at the next discovery interval. A lane is compared by its keys, so the signal carries no detail.
+- **A lane turn ends only between inputs**: it stops when lane processing is switched off, its budget is used up, or its lane is no longer among the latest discovery's lanes. Never abort a turn mid-input.
+- **Scheduling decisions are plain code**: `LaneQueue` has no async, no database and no trait, and is tested with ordinary calls. Keep decisions there and keep `lane_scheduler` a thin loop; do not introduce an abstraction just to fake the database in tests.
+- **Lane queries must stay on `idx_staging_entry_pending_lane`**: discovery is one statement that checks, for each account and processing mode, whether a pending entry exists, and a lane's next input is the earliest of one `LIMIT 1` lookup per key, compared in Rust. Do not replace these with `DISTINCT`, `GROUP BY` or an `IN (...) ORDER BY` over pending rows, which read the whole backlog. The per-key lookups run at most five at a time, each on its own pool connection (`MAX_CONCURRENCY` in `Store::find_oldest_pending_staging_entry_among`); raising that lets one lane take more of the pool.
+- **`max_active_lanes` is per process**: the lanes being worked are tracked in the scheduler's memory. Running the processor in more than one process would let two processes work the same lane.
 
 - **Status Transitions**: Test invalid status changes are rejected
 - **Concurrent Processing**: Test race conditions when processing same staging entry
@@ -486,22 +497,22 @@
 
 <!-- AI-UPDATED: 2025-01-04 - Added batch processing implementation -->
 
-- **Processor Status Control**: Uses `ReconProcessorStatus` enum (Running/Stopped) with tokio watch channel for real-time control
-- **Batch Processing Task**: Async task (`recon_processor`) that continuously processes pending staging entries when status=Running
-- **Batch Size Limit**: Processes 20 staging entries per iteration to prevent overwhelming the system
-- **Processing Interval**: 5-second sleep between batches when Running, immediate response to status changes when Stopped
+- **Processor Status Control**: `ReconProcessorStatus` (Running/Stopped) is one field of `ReconProcessorSettings`, held in a tokio watch channel for real-time control and reached through `state.recon_processor`
+- **Batch Processing Task**: Async task (`recon_processor_v2`) that continuously processes pending staging entries when status=Running
+- **Batch Size Limit**: One staging entry at a time. `global` mode takes the oldest pending entry (`find_oldest_pending`), processes it and looks again; `lanes` mode does the same per lane
+- **Processing Interval**: No pause between entries while work is pending, immediate response to status changes when Stopped
 <!-- AI-UPDATED: 2025-01-08 - Conditional delay behavior -->
-- **Empty Queue Delay**: When no pending staging entries found, processor waits 5 seconds before next iteration (prevents tight loops)
-- **Error Delay**: When listing staging entries fails, processor waits 5 seconds before retry (prevents rapid error loops)
-- **Concurrent Processing**: Uses `futures::future::join_all` to process batch entries concurrently
+- **Empty Queue Delay**: When no pending staging entries found, `global` mode waits `idle_poll_interval` (5 seconds by default) before looking again, or until a setting changes (prevents tight loops)
+- **Error Delay**: When finding the oldest pending entry fails, `global` mode waits the same interval before retry (prevents rapid error loops)
+- **Concurrent Processing**: `global` mode never processes two entries at once. `lanes` mode works up to `max_active_lanes` lanes at once, one entry per lane
 - **No Auth Context**: Batch processor runs without authentication - uses `find_account_by_id` instead of profile-scoped queries
 <!-- AI-UPDATED: 2025-07-18 - Secured processor status endpoints -->
 - **Status API Endpoints**: GET/POST `/recon_engine/processor/status` endpoints now use `AdminApiAuth` - requires admin API key
 - **Channel Communication**: Uses `tokio::sync::watch` for efficient status broadcasting - processor subscribes to changes
 - **Error Resilience**: Individual staging entry failures don't stop batch processing - errors logged but processing continues
 - **State Persistence**: Processor status NOT persisted - defaults to Stopped on restart (safety measure)
-- **Core Function Extraction**: `process_staging_entry_core` extracted for reuse between API and batch processor
-- **Profile Agnostic Query**: `list_all_staging_entries` bypasses profile isolation - security consideration for batch processing
+- **Core Function Extraction**: `process_staging_entry_core_v2` extracted for reuse between API and batch processor
+- **Profile Agnostic Queries**: `find_oldest_pending`, `list_pending_staging_entry_keys` and `find_oldest_pending_staging_entry_among` bypass profile isolation - security consideration for batch processing
 
 ### Duplicate Entry Detection
 
@@ -567,7 +578,7 @@
 ### No-Archive on Matched: Routing After Match
 
 - **Design intent**: SingleMany / ManySingle / ManyMany keep their `search_expectation` and/or `search_group` Active even after a Matched outcome, so late-arriving entries can evolve the SAME transaction instead of orphaning a new one. SingleSingle is the deliberate exception (1 source + 1 target = nothing more expected, so archive is correct).
-- **Implementation**: `discard_transaction_with_entries_and_expectations` still archives the OLD search artifacts on every confirmation. The "no-archive" effect is achieved by `determine_status` (or equivalent) producing a fresh `SearchExpectationCreation` / `SearchGroupCreation` for `Good(*)` outcomes, linked to the NEW transaction version's id. Net state: one Active row at any moment, but the underlying table accumulates one Archived row per evolution.
+- **Implementation**: `discard_transaction_with_entries_and_expectations_deferred` still archives the OLD search artifacts on every confirmation. The "no-archive" effect is achieved by `determine_status` (or equivalent) producing a fresh `SearchExpectationCreation` / `SearchGroupCreation` for `Good(*)` outcomes, linked to the NEW transaction version's id. Net state: one Active row at any moment, but the underlying table accumulates one Archived row per evolution.
 - **Per-flow rules** (post no-archive change):
   - `OneToOneSingleSingleV1` — `search_expectation: Some` only on `NoTarget`. Archived after Matched. **Intentional, unchanged by this work**: 1 source + 1 target means nothing more to route.
   - `OneToOneSingleManyV1` — `search_expectation: Some` for every outcome except `CurrencyMismatch` (now includes `Good(Balanced)` and `Good(BalancedWithTolerance)`). Late target stagings after a Matched outcome therefore route into the same transaction via the kept-active row.

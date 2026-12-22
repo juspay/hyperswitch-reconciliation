@@ -1175,6 +1175,28 @@ pub enum ReconProcessorStatus {
     Stopped,
 }
 
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum ReconProcessingMode {
+    #[default]
+    Global,
+    Lanes,
+}
+
 /// Status of a merchant API key. Expiry is derived from `expires_at`, not stored here.
 #[derive(
     Clone,
