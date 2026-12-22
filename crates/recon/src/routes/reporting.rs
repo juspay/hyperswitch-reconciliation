@@ -10,7 +10,7 @@ use crate::{
     routes::AppState,
     services::{
         api,
-        auth::{Auth, Dashboard},
+        auth::{Auth, AuthType},
     },
 };
 
@@ -53,7 +53,7 @@ pub async fn trigger_transaction_report(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -84,7 +84,7 @@ pub async fn trigger_exception_report(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new(Dashboard).check(Permission::ProfileReconExceptionRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconExceptionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -115,7 +115,7 @@ pub async fn trigger_transaction_flow_report(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {

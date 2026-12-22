@@ -11,7 +11,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{Auth, Dashboard, ResourceId},
+        auth::{Auth, AuthType, ResourceId},
     },
 };
 
@@ -69,7 +69,7 @@ pub async fn list_business_profiles(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new(Dashboard).check(Permission::MerchantAccountRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::MerchantAccountRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -103,7 +103,7 @@ pub async fn create_business_profile(
 ) -> impl Responder {
     let request = req.into_inner();
     api::server_wrap(
-        Auth::new(Dashboard).check(Permission::ProfileAccountWrite),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileAccountWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -139,7 +139,7 @@ pub async fn get_business_profile(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        Auth::new(Dashboard)
+        Auth::new([AuthType::Dashboard])
             .check(Permission::ProfileAccountRead)
             .check(ResourceId::Profile(profile_id.clone())),
         &http_req,
@@ -179,7 +179,7 @@ pub async fn update_business_profile(
     let profile_id = path.into_inner();
     let request = req.into_inner();
     api::server_wrap(
-        Auth::new(Dashboard)
+        Auth::new([AuthType::Dashboard])
             .check(Permission::ProfileAccountWrite)
             .check(ResourceId::Profile(profile_id.clone())),
         &http_req,
@@ -220,7 +220,7 @@ pub async fn get_recon_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        Auth::new(Dashboard)
+        Auth::new([AuthType::Dashboard])
             .check(Permission::ProfileReconStagingEntryRead)
             .check(ResourceId::Profile(profile_id)),
         &http_req,
@@ -253,7 +253,7 @@ pub async fn get_linking_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        Auth::new(Dashboard)
+        Auth::new([AuthType::Dashboard])
             .check(Permission::ProfileReconTransactionRead)
             .check(ResourceId::Profile(profile_id)),
         &http_req,
@@ -286,7 +286,7 @@ pub async fn get_flow_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        Auth::new(Dashboard)
+        Auth::new([AuthType::Dashboard])
             .check(Permission::ProfileReconTransactionRead)
             .check(ResourceId::Profile(profile_id)),
         &http_req,

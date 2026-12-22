@@ -77,9 +77,7 @@ pub async fn create_thing(
     http_req: HttpRequest, // if auth needed
 ) -> impl actix_web::Responder {
     // For authenticated endpoints:
-    let auth = Auth::new(Dashboard)
-        .check(Permission::MerchantAccountRead)
-        .check(ResourceId::Merchant(merchant_id));
+    let auth = Auth::new([AuthType::Dashboard]).check(ResourceId::Merchant(merchant_id));
     let auth_context = auth
         .validate(&http_req, state.as_ref().clone())
         .await
@@ -294,9 +292,7 @@ pub async fn list_things_by_profile_path(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        Auth::new(Dashboard)
-            .check(Permission::ProfileAccountRead)
-            .check(ResourceId::Profile(profile_id.clone())),
+        Auth::new([AuthType::Dashboard]).check(ResourceId::Profile(profile_id.clone())),
         &http_req,
         state,
         |state, _auth| async move {
@@ -309,7 +305,7 @@ pub async fn list_things_by_profile_path(
 
 **Key Points:**
 <!-- AI-UPDATED: 2024-06-24 - Added profile-scoped endpoint pattern -->
-- Add `.check(ResourceId::Profile(profile_id))` after the permission to ensure user can only access their own profile's data
+- Use `Auth::new([AuthType::Dashboard]).check(ResourceId::Profile(profile_id))` to ensure user can only access their own profile's data
 - Returns 401 if JWT profile_id doesn't match the path profile_id
 - Register under business_profiles scope: `/business_profiles/{profile_id}/things`
 - Provides alternative access pattern to JWT-scoped endpoints

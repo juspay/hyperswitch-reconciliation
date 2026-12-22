@@ -9,7 +9,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{AdminApiAuth, Auth, Dashboard},
+        auth::{AdminApiAuth, Auth, AuthType},
     },
 };
 
@@ -93,7 +93,7 @@ pub async fn enqueue_entry_link(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new(Dashboard).check(Permission::ProfileReconTransactionWrite),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionWrite),
         &http_req,
         state,
         |state, auth| async move {
