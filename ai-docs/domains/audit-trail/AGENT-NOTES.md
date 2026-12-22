@@ -187,7 +187,7 @@ Note: This is slightly different from typical Routes → Core → DB pattern - u
 - Transaction table has `modified_by VARCHAR(64)` nullable column
 
 ### User vs System Operations
-- **User-initiated**: `modified_by = Some(user_id)` from `auth_context.user_id`
+- **User-initiated**: `modified_by = Some(user_id)` from `auth_context.user_id()`
   - Manual transaction creation
   - Void transaction operations
   - Manual post operations

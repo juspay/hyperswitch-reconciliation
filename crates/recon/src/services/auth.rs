@@ -1,7 +1,10 @@
 use actix_web::{http::header::HeaderMap, HttpRequest};
 use common_types::permissions::Permission;
 use common_utils::{
-    api_key::PlaintextApiKey, auth::AuthContext, date_time, errors::ReportSwitchExt,
+    api_key::PlaintextApiKey,
+    auth::{AuthContext, Principal},
+    date_time,
+    errors::ReportSwitchExt,
     id_type::MerchantId,
 };
 use error_stack::{Report, ResultExt};
@@ -31,6 +34,7 @@ pub mod auth_headers {
     pub const X_PROFILE_ID: &str = "x-profile-id";
 }
 
+const BEARER_PREFIX: &str = "Bearer ";
 const API_KEY_PREFIX: &str = "api-key=";
 const ADMIN_API_KEY_PREFIX: &str = "admin-api-key=";
 
@@ -40,15 +44,6 @@ pub struct Claims {
     pub merchant_id: MerchantId,
     pub profile_id: String,
     pub exp: u64,
-}
-
-pub fn extract_token_from_header(req: &HttpRequest) -> Option<String> {
-    req.headers()
-        .get(header::AUTHORIZATION)?
-        .to_str()
-        .ok()?
-        .strip_prefix("Bearer ")
-        .map(|token| token.to_string())
 }
 
 /// Trait for different authentication validators
@@ -128,52 +123,162 @@ impl AuthValidator for InternalApiKeyAuth {
     }
 }
 
-/// Configurable JWT authentication validator
-pub struct JwtAuth {
-    merchant_id: Option<MerchantId>,
-    profile_id: Option<String>,
-    permission: Option<Permission>,
+#[derive(Debug)]
+pub enum Check {
+    Permission(Permission),
+    Resource(ResourceId),
 }
 
-impl JwtAuth {
-    /// Create basic JWT auth with permission (no additional field validation)
-    pub fn basic(permission: Permission) -> Self {
-        Self {
-            merchant_id: None,
-            profile_id: None,
-            permission: Some(permission),
-        }
-    }
+#[derive(Debug)]
+pub enum ResourceId {
+    Merchant(MerchantId),
+    Profile(String),
+}
 
-    /// Create JWT auth that validates merchant_id matches the provided value and checks the permission
-    pub fn with_merchant(merchant_id: MerchantId, permission: Permission) -> Self {
-        Self {
-            merchant_id: Some(merchant_id),
-            profile_id: None,
-            permission: Some(permission),
-        }
-    }
-
-    /// Create JWT auth that validates profile_id matches the provided value
-    pub fn with_profile_without_permission(profile_id: String) -> Self {
-        Self {
-            merchant_id: None,
-            profile_id: Some(profile_id),
-            permission: None,
-        }
-    }
-
-    /// Create JWT auth that validates profile_id matches the provided value and checks the permission
-    pub fn with_profile(profile_id: String, permission: Permission) -> Self {
-        Self {
-            merchant_id: None,
-            profile_id: Some(profile_id),
-            permission: Some(permission),
-        }
+impl From<Permission> for Check {
+    fn from(permission: Permission) -> Self {
+        Self::Permission(permission)
     }
 }
 
-impl AuthValidator for JwtAuth {
+impl From<ResourceId> for Check {
+    fn from(resource: ResourceId) -> Self {
+        Self::Resource(resource)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthType {
+    Dashboard,
+    ApiKey,
+}
+
+enum Credential<'a> {
+    Jwt(&'a str),
+    ApiKey(&'a str),
+}
+
+#[derive(Debug)]
+pub struct Auth {
+    accepts: Vec<AuthType>,
+    checks: Vec<Check>,
+}
+
+impl Auth {
+    pub fn new<const N: usize>(accepts: [AuthType; N]) -> Self {
+        const { assert!(N > 0, "Auth::new needs at least one AuthType") };
+        Self {
+            accepts: accepts.to_vec(),
+            checks: Vec::new(),
+        }
+    }
+
+    pub fn check(mut self, check: impl Into<Check>) -> Self {
+        self.checks.push(check.into());
+        self
+    }
+
+    fn credential<'a>(&self, authorization: &'a str) -> Result<Credential<'a>, ReconAppError> {
+        let (auth_type, credential) =
+            if let Some(token) = authorization.strip_prefix(BEARER_PREFIX) {
+                (AuthType::Dashboard, Credential::Jwt(token))
+            } else if let Some(api_key) = authorization
+                .strip_prefix(API_KEY_PREFIX)
+                .filter(|key| !key.trim().is_empty())
+            {
+                (AuthType::ApiKey, Credential::ApiKey(api_key))
+            } else {
+                return Err(Report::new(ReconAppError::Unauthorized)
+                    .attach("Unable to parse the credential"));
+            };
+
+        if self.accepts.contains(&auth_type) {
+            Ok(credential)
+        } else {
+            Err(Report::new(ReconAppError::Unauthorized)
+                .attach(format!("{auth_type:?} auth is not accepted on this route")))
+        }
+    }
+
+    fn decode_jwt(token: &str, state: &AppState) -> Result<AuthContext, ReconAppError> {
+        let decoding_key =
+            DecodingKey::from_secret(state.config.auth.get_inner().jwt_secret.peek().as_ref());
+        let claims = decode::<Claims>(token, &decoding_key, &Validation::default())
+            .map(|data| data.claims)
+            .change_context(ReconAppError::InvalidToken)?;
+
+        if claims.user_id.is_empty() {
+            return Err(
+                Report::new(ReconAppError::Unauthorized).attach("Missing user_id in JWT claims")
+            );
+        }
+
+        Ok(AuthContext {
+            merchant_id: claims.merchant_id,
+            profile_id: claims.profile_id,
+            principal: Principal::User {
+                user_id: claims.user_id,
+            },
+        })
+    }
+
+    async fn authenticate_api_key(
+        request_api_key: &str,
+        req: &HttpRequest,
+        state: &AppState,
+    ) -> Result<AuthContext, ReconAppError> {
+        let hashed_api_key =
+            PlaintextApiKey::from_request(request_api_key).hash(&state.api_key_hash_key);
+
+        let api_key = state
+            .store
+            .find_active_api_key_by_hash(hashed_api_key.peek())
+            .await
+            .to_not_found_response(|| ReconAppError::Unauthorized)?;
+        let key_id = &api_key.id;
+
+        // No `expires_at` means the key never expires.
+        if api_key
+            .expires_at
+            .is_some_and(|expires_at| expires_at <= date_time::now())
+        {
+            return Err(Report::new(ReconAppError::Unauthorized)
+                .attach(format!("API key {key_id} has expired")));
+        }
+
+        let profile_id = get_header_value_by_key(auth_headers::X_PROFILE_ID.into(), req.headers())
+            .change_context(ReconAppError::Unauthorized)?
+            .get_required_value(auth_headers::X_PROFILE_ID)?
+            .to_string();
+
+        validate_merchant_and_profile(state, &api_key.merchant_id, &profile_id)
+            .await
+            .attach_with(|| format!("API key {key_id} used with an invalid profile"))?;
+
+        Ok(AuthContext {
+            merchant_id: api_key.merchant_id,
+            profile_id,
+            principal: Principal::ApiKey,
+        })
+    }
+
+    fn check_resources(&self, auth: &AuthContext) -> Result<(), ReconAppError> {
+        let in_scope = self.checks.iter().all(|check| match check {
+            Check::Permission(_) => true,
+            Check::Resource(ResourceId::Merchant(merchant_id)) => *merchant_id == auth.merchant_id,
+            Check::Resource(ResourceId::Profile(profile_id)) => *profile_id == auth.profile_id,
+        });
+
+        if in_scope {
+            Ok(())
+        } else {
+            Err(Report::new(ReconAppError::Unauthorized)
+                .attach("Credential is not scoped to the resource in the path"))
+        }
+    }
+}
+
+impl AuthValidator for Auth {
     type AuthData = AuthContext;
 
     async fn validate(
@@ -181,59 +286,40 @@ impl AuthValidator for JwtAuth {
         req: &HttpRequest,
         state: AppState,
     ) -> Result<Self::AuthData, ReconAppError> {
-        let token = extract_token_from_header(req)
-            .ok_or_else(|| Report::new(ReconAppError::Unauthorized))?;
+        match self.credential(get_authorization_header(req.headers())?)? {
+            Credential::Jwt(token) => {
+                let auth = Self::decode_jwt(token, &state)?;
+                self.check_resources(&auth)?;
+                validate_merchant_and_profile(&state, &auth.merchant_id, &auth.profile_id).await?;
 
-        let decoding_key =
-            DecodingKey::from_secret(state.config.auth.get_inner().jwt_secret.peek().as_ref());
-        let claims = decode::<Claims>(&token, &decoding_key, &Validation::default())
-            .map(|data| data.claims)
-            .change_context(ReconAppError::InvalidToken)?;
+                for check in &self.checks {
+                    match check {
+                        Check::Permission(permission) => {
+                            state
+                                .user_client
+                                .authorize_user_token(
+                                    auth.merchant_id.clone(),
+                                    auth.profile_id.clone(),
+                                    AuthorizeUserTokenRequest {
+                                        token: Secret::new(token.to_string()),
+                                        permission: *permission,
+                                    },
+                                )
+                                .await
+                                .switch()?;
+                        }
+                        Check::Resource(_) => {}
+                    }
+                }
 
-        let user_id = claims.user_id;
-        let merchant_id = claims.merchant_id;
-        let profile_id = claims.profile_id;
-
-        if user_id.is_empty() {
-            return Err(
-                Report::new(ReconAppError::Unauthorized).attach("Missing user_id in JWT claims")
-            );
-        }
-
-        if let Some(expected_merchant_id) = &self.merchant_id {
-            if merchant_id != *expected_merchant_id {
-                return Err(Report::new(ReconAppError::Unauthorized));
+                Ok(auth)
+            }
+            Credential::ApiKey(api_key) => {
+                let auth = Self::authenticate_api_key(api_key, req, &state).await?;
+                self.check_resources(&auth)?;
+                Ok(auth)
             }
         }
-
-        if let Some(expected_profile_id) = &self.profile_id {
-            if profile_id != *expected_profile_id {
-                return Err(Report::new(ReconAppError::Unauthorized));
-            }
-        }
-
-        validate_merchant_and_profile(&state, &merchant_id, &profile_id).await?;
-
-        if let Some(permission) = self.permission {
-            state
-                .user_client
-                .authorize_user_token(
-                    merchant_id.clone(),
-                    profile_id.clone(),
-                    AuthorizeUserTokenRequest {
-                        token: Secret::new(token),
-                        permission,
-                    },
-                )
-                .await
-                .switch()?;
-        }
-
-        Ok(AuthContext {
-            user_id: Some(user_id),
-            merchant_id,
-            profile_id,
-        })
     }
 }
 
@@ -259,92 +345,6 @@ async fn validate_merchant_and_profile(
     }
 
     Ok(())
-}
-
-/// Every failure is the same `Unauthorized`. Logged reasons may carry the key `id`, never a header
-/// value.
-pub struct ApiKeyAuth;
-
-impl AuthValidator for ApiKeyAuth {
-    type AuthData = AuthContext;
-
-    async fn validate(
-        &self,
-        req: &HttpRequest,
-        state: AppState,
-    ) -> Result<Self::AuthData, ReconAppError> {
-        let request_api_key = get_authorization_header(req.headers())?
-            .strip_prefix(API_KEY_PREFIX)
-            .filter(|key| !key.trim().is_empty())
-            .ok_or_else(|| {
-                Report::new(ReconAppError::Unauthorized).attach("Unable to parse api_key")
-            })?;
-        let hashed_api_key =
-            PlaintextApiKey::from_request(request_api_key).hash(&state.api_key_hash_key);
-
-        let api_key = state
-            .store
-            .find_active_api_key_by_hash(hashed_api_key.peek())
-            .await
-            .to_not_found_response(|| ReconAppError::Unauthorized)?;
-        let key_id = &api_key.id;
-
-        // No `expires_at` means the key never expires.
-        if api_key
-            .expires_at
-            .is_some_and(|expires_at| expires_at <= date_time::now())
-        {
-            return Err(Report::new(ReconAppError::Unauthorized)
-                .attach(format!("API key {key_id} has expired")));
-        }
-
-        let profile_id = get_header_value_by_key(auth_headers::X_PROFILE_ID.into(), req.headers())
-            .change_context(ReconAppError::Unauthorized)?
-            .get_required_value(auth_headers::X_PROFILE_ID)?
-            .to_string();
-
-        validate_merchant_and_profile(&state, &api_key.merchant_id, &profile_id)
-            .await
-            .attach_with(|| format!("API key {key_id} used with an invalid profile"))?;
-
-        Ok(AuthContext {
-            user_id: None,
-            merchant_id: api_key.merchant_id,
-            profile_id,
-        })
-    }
-}
-
-/// Picks the validator by the `Authorization` scheme: `Bearer` is a JWT, anything else must be an
-/// API key. There is no fallback from one to the other.
-pub struct JwtOrApiKey {
-    jwt: JwtAuth,
-    api_key: ApiKeyAuth,
-}
-
-impl JwtOrApiKey {
-    pub fn new(permission: Permission) -> Self {
-        Self {
-            jwt: JwtAuth::basic(permission),
-            api_key: ApiKeyAuth,
-        }
-    }
-}
-
-impl AuthValidator for JwtOrApiKey {
-    type AuthData = AuthContext;
-
-    async fn validate(
-        &self,
-        req: &HttpRequest,
-        state: AppState,
-    ) -> Result<Self::AuthData, ReconAppError> {
-        if get_authorization_header(req.headers())?.starts_with("Bearer ") {
-            self.jwt.validate(req, state).await
-        } else {
-            self.api_key.validate(req, state).await
-        }
-    }
 }
 
 pub fn get_authorization_header(headers: &HeaderMap) -> Result<&str, ReconAppError> {
