@@ -28,11 +28,13 @@ impl ReportSchedule {
         id: &str,
         profile_id: &str,
     ) -> StorageResult<Self> {
-        let predicate = dsl::id
-            .eq(id.to_owned())
-            .and(dsl::profile_id.eq(profile_id.to_owned()));
-
-        generics::generic_find_one::<report_schedule::table, _, _>(conn, predicate).await
+        generics::generic_find_one::<report_schedule::table, _, _>(
+            conn,
+            dsl::id
+                .eq(id.to_owned())
+                .and(dsl::profile_id.eq(profile_id.to_owned())),
+        )
+        .await
     }
 
     pub async fn list_by_profile_id(

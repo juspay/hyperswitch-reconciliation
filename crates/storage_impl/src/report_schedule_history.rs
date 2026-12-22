@@ -8,11 +8,11 @@ use crate::Store;
 
 #[async_trait]
 pub trait ReportScheduleHistoryReadInterface {
-    async fn list_report_schedule_history_by_report_schedule_id_and_profile_id(
+    async fn find_report_schedule_history_by_id_and_profile_id(
         &self,
-        report_schedule_id: &str,
+        id: &str,
         profile_id: &str,
-    ) -> StorageResult<Vec<ReportScheduleHistory>>;
+    ) -> StorageResult<ReportScheduleHistory>;
 }
 
 #[async_trait]
@@ -25,18 +25,13 @@ pub trait ReportScheduleHistoryWriteInterface {
 
 #[async_trait]
 impl ReportScheduleHistoryReadInterface for Store {
-    async fn list_report_schedule_history_by_report_schedule_id_and_profile_id(
+    async fn find_report_schedule_history_by_id_and_profile_id(
         &self,
-        report_schedule_id: &str,
+        id: &str,
         profile_id: &str,
-    ) -> StorageResult<Vec<ReportScheduleHistory>> {
+    ) -> StorageResult<ReportScheduleHistory> {
         let conn = self.read_conn().await?;
-        ReportScheduleHistory::list_by_report_schedule_id_and_profile_id(
-            &conn,
-            report_schedule_id,
-            profile_id,
-        )
-        .await
+        ReportScheduleHistory::find_by_id_and_profile_id(&conn, id, profile_id).await
     }
 }
 
