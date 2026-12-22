@@ -1,5 +1,6 @@
 CREATE TABLE report_schedule (
     id VARCHAR(64) PRIMARY KEY,
+    merchant_id VARCHAR(64) NOT NULL,
     profile_id VARCHAR(64) NOT NULL,
     config_id VARCHAR(64) NOT NULL,
     scheduler_job_id VARCHAR(64) NOT NULL,

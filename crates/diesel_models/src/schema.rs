@@ -315,6 +315,8 @@ diesel::table! {
         #[max_length = 64]
         id -> Varchar,
         #[max_length = 64]
+        merchant_id -> Varchar,
+        #[max_length = 64]
         profile_id -> Varchar,
         #[max_length = 64]
         config_id -> Varchar,

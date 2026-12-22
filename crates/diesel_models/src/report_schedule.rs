@@ -1,5 +1,5 @@
 use common_types::reporting::{ReportTrigger, ReportType};
-use common_utils::{date_time, encryption::Encryption};
+use common_utils::{date_time, encryption::Encryption, id_type::MerchantId};
 use diesel::{
     deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb, Insertable, Queryable,
 };
@@ -12,6 +12,7 @@ use crate::schema::report_schedule;
 #[diesel(table_name = report_schedule)]
 pub struct ReportSchedule {
     pub id: String,
+    pub merchant_id: MerchantId,
     pub profile_id: String,
     pub config_id: String,
     pub scheduler_job_id: String,
@@ -25,6 +26,7 @@ pub struct ReportSchedule {
 #[diesel(table_name = report_schedule)]
 pub struct ReportScheduleNew {
     pub id: String,
+    pub merchant_id: MerchantId,
     pub profile_id: String,
     pub config_id: String,
     pub scheduler_job_id: String,
@@ -38,6 +40,7 @@ impl ReportScheduleNew {
     /// `id` is passed in because the scheduler job is created with it before the row exists.
     pub fn new(
         id: String,
+        merchant_id: MerchantId,
         profile_id: String,
         config_id: String,
         scheduler_job_id: String,
@@ -47,6 +50,7 @@ impl ReportScheduleNew {
 
         Self {
             id,
+            merchant_id,
             profile_id,
             config_id,
             scheduler_job_id,
