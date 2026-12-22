@@ -10,10 +10,10 @@ use crate::Store;
 pub trait ReportScheduleReadInterface {
     async fn find_report_schedule_by_id(&self, id: &str) -> StorageResult<ReportSchedule>;
 
-    async fn find_report_schedule_by_profile_id_and_report_schedule_id(
+    async fn find_report_schedule_by_id_and_profile_id(
         &self,
+        id: &str,
         profile_id: &str,
-        report_schedule_id: &str,
     ) -> StorageResult<ReportSchedule>;
 
     async fn list_report_schedules_by_profile_id(
@@ -37,13 +37,13 @@ impl ReportScheduleReadInterface for Store {
         ReportSchedule::find_by_id(&conn, id).await
     }
 
-    async fn find_report_schedule_by_profile_id_and_report_schedule_id(
+    async fn find_report_schedule_by_id_and_profile_id(
         &self,
+        id: &str,
         profile_id: &str,
-        report_schedule_id: &str,
     ) -> StorageResult<ReportSchedule> {
         let conn = self.read_conn().await?;
-        ReportSchedule::find_by_profile_id_and_id(&conn, profile_id, report_schedule_id).await
+        ReportSchedule::find_by_id_and_profile_id(&conn, id, profile_id).await
     }
 
     async fn list_report_schedules_by_profile_id(

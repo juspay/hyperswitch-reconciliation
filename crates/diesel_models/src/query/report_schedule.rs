@@ -23,14 +23,14 @@ impl ReportSchedule {
         generics::generic_find_by_id::<report_schedule::table, _, _>(conn, id.to_owned()).await
     }
 
-    pub async fn find_by_profile_id_and_id(
+    pub async fn find_by_id_and_profile_id(
         conn: &impl ReadConnection,
-        profile_id: &str,
         id: &str,
+        profile_id: &str,
     ) -> StorageResult<Self> {
-        let predicate = dsl::profile_id
-            .eq(profile_id.to_owned())
-            .and(dsl::id.eq(id.to_owned()));
+        let predicate = dsl::id
+            .eq(id.to_owned())
+            .and(dsl::profile_id.eq(profile_id.to_owned()));
 
         generics::generic_find_one::<report_schedule::table, _, _>(conn, predicate).await
     }
@@ -39,9 +39,7 @@ impl ReportSchedule {
         conn: &impl ReadConnection,
         profile_id: &str,
     ) -> StorageResult<Vec<Self>> {
-        let query = dsl::report_schedule
-            .filter(dsl::profile_id.eq(profile_id.to_owned()))
-            .order((dsl::created_at.desc(), dsl::id.desc()));
+        let query = dsl::report_schedule.filter(dsl::profile_id.eq(profile_id.to_owned()));
 
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
