@@ -4,7 +4,8 @@ use actix_web::{
     middleware::ErrorHandlers,
     web, App,
 };
-use common_enums::{FlowProcessorStatus, LinkingProcessorStatus, ReconProcessorStatus};
+use common_enums::{FlowProcessorStatus, LinkingProcessorStatus};
+use domain::recon_engine::processor_settings::recon_processor_channels;
 use external_services::{
     faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
     scheduler::SchedulerHandler,
@@ -143,7 +144,8 @@ pub async fn initialize_server(
         sftp_file_storage,
     };
 
-    let (sx, rx) = watch::channel(ReconProcessorStatus::Stopped);
+    let (recon_processor, recon_processor_switches, recon_processor_activity) =
+        recon_processor_channels();
     let (linking_sx, linking_rx) = watch::channel(LinkingProcessorStatus::Stopped);
     let (flow_sx, flow_rx) = watch::channel(FlowProcessorStatus::Stopped);
 
@@ -169,7 +171,7 @@ pub async fn initialize_server(
         faas,
         scheduler,
         ingestion,
-        recon_processor_status: sx,
+        recon_processor,
         linking_processor_status: linking_sx,
         flow_processor_status: flow_sx,
         encryption_client,
@@ -177,7 +179,11 @@ pub async fn initialize_server(
         api_key_hash_key,
     };
 
-    tokio::spawn(core::recon_engine::recon_processor_v2(state.clone(), rx));
+    tokio::spawn(core::recon_engine::recon_processor_v2(
+        state.clone(),
+        recon_processor_switches,
+        recon_processor_activity,
+    ));
     tokio::spawn(core::linking_processor::linking_processor(
         state.clone(),
         linking_rx,

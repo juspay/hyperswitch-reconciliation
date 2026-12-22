@@ -25,6 +25,9 @@ pub enum ReconEngineError {
 
     #[error("Staging entry is invalid for duplicate processing: {id}")]
     InvalidForDuplicateProcessing { id: String },
+
+    #[error("Invalid processor settings: {reason}")]
+    InvalidProcessorSettings { reason: String },
 }
 
 pub type ReconEngineResult<T> = Result<T, Report<ReconEngineError>>;
@@ -49,6 +52,9 @@ impl From<ReconEngineError> for ReconAppError {
             ReconEngineError::InvalidForDuplicateProcessing { id } => Self::ValidationError(
                 format!("Staging entry is invalid for duplicate processing: {id}"),
             ),
+            ReconEngineError::InvalidProcessorSettings { reason } => {
+                Self::ValidationError(format!("Invalid processor settings: {reason}"))
+            }
         }
     }
 }
@@ -93,6 +99,14 @@ impl ErrorSwitchFrom<ReconEngineError> for ApiErrorPayload {
                     "RE",
                     805,
                     format!("Staging entry is invalid for duplicate processing: {id}"),
+                    None,
+                ))
+            }
+            ReconEngineError::InvalidProcessorSettings { reason } => {
+                Self::BadRequest(ApiError::new(
+                    "RE",
+                    806,
+                    format!("Invalid processor settings: {reason}"),
                     None,
                 ))
             }
