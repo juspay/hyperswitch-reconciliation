@@ -311,6 +311,55 @@ diesel::table! {
     use diesel::sql_types::*;
     use common_enums::diesel_exports::*;
 
+    report_schedule (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 64]
+        merchant_id -> Varchar,
+        #[max_length = 64]
+        profile_id -> Varchar,
+        #[max_length = 64]
+        config_id -> Varchar,
+        #[max_length = 64]
+        scheduler_job_id -> Varchar,
+        schedule_data -> Jsonb,
+        is_active -> Bool,
+        created_at -> Timestamp,
+        last_modified_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use common_enums::diesel_exports::*;
+
+    report_schedule_history (id) {
+        #[max_length = 64]
+        id -> Varchar,
+        #[max_length = 64]
+        report_schedule_history_id -> Varchar,
+        #[max_length = 64]
+        report_schedule_id -> Varchar,
+        #[max_length = 64]
+        profile_id -> Varchar,
+        #[max_length = 64]
+        status -> Varchar,
+        #[max_length = 64]
+        scheduler_execution_id -> Varchar,
+        data -> Jsonb,
+        version -> Int4,
+        discarded_at -> Nullable<Timestamp>,
+        #[max_length = 64]
+        discarded_status -> Nullable<Varchar>,
+        created_at -> Timestamp,
+        last_modified_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use common_enums::diesel_exports::*;
+
     search_duplicate (id) {
         #[max_length = 64]
         id -> Varchar,
@@ -588,6 +637,8 @@ diesel::allow_tables_to_appear_in_same_query!(
     metadata_schema,
     recon_rule,
     recon_rule_account,
+    report_schedule,
+    report_schedule_history,
     search_duplicate,
     search_entry_key,
     search_entry_link_key,
