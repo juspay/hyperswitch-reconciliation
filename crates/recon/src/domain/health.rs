@@ -30,10 +30,9 @@ pub async fn check(
                 .health_check()
                 .await
                 .change_context(HealthCheckError::UserClientUnreachable),
-            // Each processor task holds the only receiver on its channel, so zero means it died.
             // An admin-stopped processor is still healthy; its run state is on the status API.
             ReconHealthComponent::ReconProcessor => {
-                if state.recon_processor_status.receiver_count() > 0 {
+                if state.recon_processor.processor_is_alive() {
                     Ok(())
                 } else {
                     Err(Report::new(HealthCheckError::ProcessorNotAlive))
