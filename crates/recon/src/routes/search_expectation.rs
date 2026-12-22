@@ -8,7 +8,7 @@ use crate::{
     routes::AppState,
     services::{
         api,
-        auth::{Auth, AuthType},
+        auth::{Auth, Dashboard},
     },
 };
 
@@ -34,7 +34,7 @@ pub async fn list_search_expectations_by_primary_transaction_id(
 ) -> impl Responder {
     let primary_transaction_id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {

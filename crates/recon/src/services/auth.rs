@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 use actix_web::{http::header::HeaderMap, HttpRequest};
 use common_types::permissions::Permission;
 use common_utils::{
@@ -124,79 +126,132 @@ impl AuthValidator for InternalApiKeyAuth {
 }
 
 #[derive(Debug)]
-pub enum Check {
-    Permission(Permission),
-    Resource(ResourceId),
-}
-
-#[derive(Debug)]
 pub enum ResourceId {
     Merchant(MerchantId),
     Profile(String),
 }
 
-impl From<Permission> for Check {
-    fn from(permission: Permission) -> Self {
-        Self::Permission(permission)
-    }
-}
+#[derive(Debug)]
+pub struct Dashboard;
 
-impl From<ResourceId> for Check {
-    fn from(resource: ResourceId) -> Self {
-        Self::Resource(resource)
-    }
-}
+#[derive(Debug)]
+pub struct ApiKey;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuthType {
-    Dashboard,
+#[derive(Debug)]
+pub struct NeedsPermission;
+
+#[derive(Debug)]
+pub struct Ready;
+
+#[derive(Debug)]
+enum Accepted {
+    Dashboard(Permission),
     ApiKey,
 }
 
 enum Credential<'a> {
-    Jwt(&'a str),
+    Jwt {
+        token: &'a str,
+        permission: Permission,
+    },
     ApiKey(&'a str),
 }
 
-#[derive(Debug)]
-pub struct Auth {
-    accepts: Vec<AuthType>,
-    checks: Vec<Check>,
+pub trait AuthType {
+    type State;
+
+    fn begin(self, auth: Auth<Ready>) -> Auth<Self::State>;
 }
 
-impl Auth {
-    pub fn new<const N: usize>(accepts: [AuthType; N]) -> Self {
-        const { assert!(N > 0, "Auth::new needs at least one AuthType") };
-        Self {
-            accepts: accepts.to_vec(),
-            checks: Vec::new(),
+impl AuthType for Dashboard {
+    type State = NeedsPermission;
+
+    fn begin(self, auth: Auth<Ready>) -> Auth<Self::State> {
+        Auth {
+            accepts: auth.accepts,
+            resources: auth.resources,
+            state: PhantomData,
         }
     }
+}
 
-    pub fn check(mut self, check: impl Into<Check>) -> Self {
-        self.checks.push(check.into());
+impl AuthType for ApiKey {
+    type State = Ready;
+
+    fn begin(self, mut auth: Auth<Ready>) -> Auth<Self::State> {
+        auth.accepts.push(Accepted::ApiKey);
+        auth
+    }
+}
+
+#[derive(Debug)]
+pub struct Auth<State = Ready> {
+    accepts: Vec<Accepted>,
+    resources: Vec<ResourceId>,
+    state: PhantomData<State>,
+}
+
+impl Auth<NeedsPermission> {
+    pub fn check(self, permission: Permission) -> Auth<Ready> {
+        let mut accepts = self.accepts;
+        accepts.push(Accepted::Dashboard(permission));
+        Auth {
+            accepts,
+            resources: self.resources,
+            state: PhantomData,
+        }
+    }
+}
+
+impl Auth<Ready> {
+    pub fn new<A: AuthType>(auth_type: A) -> Auth<A::State> {
+        auth_type.begin(Self {
+            accepts: Vec::new(),
+            resources: Vec::new(),
+            state: PhantomData,
+        })
+    }
+
+    pub fn add_auth<A: AuthType>(self, auth_type: A) -> Auth<A::State> {
+        auth_type.begin(self)
+    }
+
+    pub fn check(mut self, resource: ResourceId) -> Self {
+        self.resources.push(resource);
         self
     }
 
     fn credential<'a>(&self, authorization: &'a str) -> Result<Credential<'a>, ReconAppError> {
-        let (auth_type, credential) =
-            if let Some(token) = authorization.strip_prefix(BEARER_PREFIX) {
-                (AuthType::Dashboard, Credential::Jwt(token))
-            } else if let Some(api_key) = authorization
-                .strip_prefix(API_KEY_PREFIX)
-                .filter(|key| !key.trim().is_empty())
-            {
-                (AuthType::ApiKey, Credential::ApiKey(api_key))
-            } else {
-                return Err(Report::new(ReconAppError::Unauthorized)
-                    .attach("Unable to parse the credential"));
-            };
-
-        if self.accepts.contains(&auth_type) {
-            Ok(credential)
+        if let Some(token) = authorization.strip_prefix(BEARER_PREFIX) {
+            self.accepts
+                .iter()
+                .find_map(|accepted| match accepted {
+                    Accepted::Dashboard(permission) => Some(Credential::Jwt {
+                        token,
+                        permission: *permission,
+                    }),
+                    Accepted::ApiKey => None,
+                })
+                .ok_or_else(|| {
+                    Report::new(ReconAppError::Unauthorized)
+                        .attach("Dashboard auth is not accepted on this route")
+                })
+        } else if let Some(api_key) = authorization
+            .strip_prefix(API_KEY_PREFIX)
+            .filter(|key| !key.trim().is_empty())
+        {
+            self.accepts
+                .iter()
+                .find_map(|accepted| match accepted {
+                    Accepted::ApiKey => Some(Credential::ApiKey(api_key)),
+                    Accepted::Dashboard(_) => None,
+                })
+                .ok_or_else(|| {
+                    Report::new(ReconAppError::Unauthorized)
+                        .attach("API key auth is not accepted on this route")
+                })
         } else {
-            Err(Report::new(ReconAppError::Unauthorized)
-                .attach(format!("{auth_type:?} auth is not accepted on this route")))
+            Err(Report::new(ReconAppError::Unauthorized).attach("Unable to parse the credential"))
         }
     }
 
@@ -263,10 +318,9 @@ impl Auth {
     }
 
     fn check_resources(&self, auth: &AuthContext) -> Result<(), ReconAppError> {
-        let in_scope = self.checks.iter().all(|check| match check {
-            Check::Permission(_) => true,
-            Check::Resource(ResourceId::Merchant(merchant_id)) => *merchant_id == auth.merchant_id,
-            Check::Resource(ResourceId::Profile(profile_id)) => *profile_id == auth.profile_id,
+        let in_scope = self.resources.iter().all(|resource| match resource {
+            ResourceId::Merchant(merchant_id) => *merchant_id == auth.merchant_id,
+            ResourceId::Profile(profile_id) => *profile_id == auth.profile_id,
         });
 
         if in_scope {
@@ -278,7 +332,7 @@ impl Auth {
     }
 }
 
-impl AuthValidator for Auth {
+impl AuthValidator for Auth<Ready> {
     type AuthData = AuthContext;
 
     async fn validate(
@@ -287,30 +341,23 @@ impl AuthValidator for Auth {
         state: AppState,
     ) -> Result<Self::AuthData, ReconAppError> {
         match self.credential(get_authorization_header(req.headers())?)? {
-            Credential::Jwt(token) => {
+            Credential::Jwt { token, permission } => {
                 let auth = Self::decode_jwt(token, &state)?;
                 self.check_resources(&auth)?;
                 validate_merchant_and_profile(&state, &auth.merchant_id, &auth.profile_id).await?;
 
-                for check in &self.checks {
-                    match check {
-                        Check::Permission(permission) => {
-                            state
-                                .user_client
-                                .authorize_user_token(
-                                    auth.merchant_id.clone(),
-                                    auth.profile_id.clone(),
-                                    AuthorizeUserTokenRequest {
-                                        token: Secret::new(token.to_string()),
-                                        permission: *permission,
-                                    },
-                                )
-                                .await
-                                .switch()?;
-                        }
-                        Check::Resource(_) => {}
-                    }
-                }
+                state
+                    .user_client
+                    .authorize_user_token(
+                        auth.merchant_id.clone(),
+                        auth.profile_id.clone(),
+                        AuthorizeUserTokenRequest {
+                            token: Secret::new(token.to_string()),
+                            permission,
+                        },
+                    )
+                    .await
+                    .switch()?;
 
                 Ok(auth)
             }

@@ -12,7 +12,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{Auth, AuthType},
+        auth::{Auth, Dashboard},
     },
 };
 
@@ -69,7 +69,7 @@ pub async fn create_account(
 ) -> impl Responder {
     let req = req.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconAccountWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconAccountWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -104,7 +104,7 @@ pub async fn get_account(
 ) -> impl Responder {
     let account_id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconAccountRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconAccountRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -142,7 +142,7 @@ pub async fn update_account(
     let account_id = path.into_inner();
     let req = req.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconAccountWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconAccountWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -170,7 +170,7 @@ pub async fn list_accounts_by_profile_id(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconAccountRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconAccountRead),
         &http_req,
         state,
         |state, auth| async move {

@@ -14,7 +14,7 @@ use crate::{
     routes::AppState,
     services::{
         api,
-        auth::{Auth, AuthType},
+        auth::{Auth, Dashboard},
     },
 };
 
@@ -37,7 +37,7 @@ pub async fn create_api_key(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::MerchantReconApiKeyWrite),
+        Auth::new(Dashboard).check(Permission::MerchantReconApiKeyWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -60,7 +60,7 @@ pub async fn create_api_key(
 )]
 pub async fn list_api_keys(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::MerchantReconApiKeyRead),
+        Auth::new(Dashboard).check(Permission::MerchantReconApiKeyRead),
         &http_req,
         state,
         |state, auth| async move { core::api_key::list_api_keys(state, auth).await },
@@ -90,7 +90,7 @@ pub async fn get_api_key(
 ) -> impl Responder {
     let api_key_id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::MerchantReconApiKeyRead),
+        Auth::new(Dashboard).check(Permission::MerchantReconApiKeyRead),
         &http_req,
         state,
         |state, auth| async move { core::api_key::get_api_key(state, &api_key_id, auth).await },
@@ -123,7 +123,7 @@ pub async fn update_api_key(
 ) -> impl Responder {
     let api_key_id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::MerchantReconApiKeyWrite),
+        Auth::new(Dashboard).check(Permission::MerchantReconApiKeyWrite),
         &http_req,
         state,
         |state, auth| async move {

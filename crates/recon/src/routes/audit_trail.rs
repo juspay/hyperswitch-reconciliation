@@ -8,7 +8,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{Auth, AuthType},
+        auth::{Auth, Dashboard},
     },
 };
 
@@ -39,7 +39,7 @@ pub async fn get_audit_trail(
 ) -> impl Responder {
     let filters = query.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconAuditRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconAuditRead),
         &http_req,
         state,
         |state, auth| async move {

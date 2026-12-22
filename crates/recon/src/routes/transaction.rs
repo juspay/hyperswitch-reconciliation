@@ -26,7 +26,7 @@ use crate::{
     routes::AppState,
     services::{
         api,
-        auth::{Auth, AuthType},
+        auth::{ApiKey, Auth, Dashboard},
     },
 };
 
@@ -91,7 +91,7 @@ pub async fn create_transaction(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -120,7 +120,7 @@ pub async fn list_transactions(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -149,8 +149,9 @@ pub async fn list_transactions_v2(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard, AuthType::ApiKey])
-            .check(Permission::ProfileReconTransactionRead),
+        Auth::new(Dashboard)
+            .check(Permission::ProfileReconTransactionRead)
+            .add_auth(ApiKey),
         &http_req,
         state,
         |state, auth| async move {
@@ -180,7 +181,7 @@ pub async fn execute_transaction_bulk_operations(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -215,7 +216,7 @@ pub async fn get_transaction(
     let id = path.into_inner();
 
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move { core::transaction::get_transaction(&state, auth, id).await },
@@ -250,7 +251,7 @@ pub async fn void_transaction(
     let id = path.into_inner();
 
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionWrite),
         &http_req,
         state,
         |state, auth| async move {

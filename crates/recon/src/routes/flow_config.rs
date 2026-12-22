@@ -11,7 +11,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{AdminApiAuth, Auth, AuthType},
+        auth::{AdminApiAuth, Auth, Dashboard},
     },
 };
 
@@ -56,7 +56,7 @@ pub async fn get_flow_config_by_id(
 ) -> impl Responder {
     let flow_config_id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconRuleRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconRuleRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -85,7 +85,7 @@ pub async fn list_flow_configs_by_profile_id(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconRuleRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconRuleRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -121,7 +121,7 @@ pub async fn create_flow_config(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconRuleWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconRuleWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -154,7 +154,7 @@ pub async fn update_flow_config(
 ) -> impl Responder {
     let flow_config_id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconRuleWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconRuleWrite),
         &http_req,
         state,
         |state, auth| async move {

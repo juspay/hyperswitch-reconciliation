@@ -14,7 +14,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{Auth, AuthType},
+        auth::{Auth, Dashboard},
     },
 };
 
@@ -75,7 +75,7 @@ pub async fn create_metadata_schema(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransformationWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransformationWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -107,7 +107,7 @@ pub async fn get_metadata_schema_by_id(
 ) -> impl Responder {
     let id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransformationRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransformationRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -139,7 +139,7 @@ pub async fn list_metadata_schemas(
 ) -> impl Responder {
     let filters = query.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransformationRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransformationRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -174,7 +174,7 @@ pub async fn update_metadata_schema(
 ) -> impl Responder {
     let id = path.into_inner();
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransformationWrite),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransformationWrite),
         &http_req,
         state,
         |state, auth| async move {

@@ -17,7 +17,7 @@ use crate::{
     routes::AppState,
     services::{
         api,
-        auth::{Auth, AuthType},
+        auth::{Auth, Dashboard},
     },
 };
 
@@ -79,7 +79,7 @@ pub async fn get_transactions_overview(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -108,7 +108,7 @@ pub async fn get_transactions_time_series(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -137,7 +137,7 @@ pub async fn get_transactions_rule_account_breakdown(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -172,7 +172,7 @@ pub async fn get_staging_entries_overview(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconStagingEntryRead),
+        Auth::new(Dashboard).check(Permission::ProfileReconStagingEntryRead),
         &http_req,
         state,
         |state, auth| async move {
