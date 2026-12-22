@@ -344,13 +344,7 @@ diesel::table! {
         status -> Varchar,
         #[max_length = 64]
         scheduler_execution_id -> Varchar,
-        #[max_length = 64]
-        generate_job_id -> Nullable<Varchar>,
-        #[max_length = 64]
-        deliver_job_id -> Nullable<Varchar>,
-        window_start -> Timestamp,
-        window_end -> Timestamp,
-        data -> Nullable<Jsonb>,
+        data -> Jsonb,
         version -> Int4,
         discarded_at -> Nullable<Timestamp>,
         #[max_length = 64]

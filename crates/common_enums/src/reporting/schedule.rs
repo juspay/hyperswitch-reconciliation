@@ -1,6 +1,5 @@
 use utoipa::ToSchema;
 
-/// Status of one report run. `Discarded` marks a version replaced by a newer one.
 #[derive(
     Clone,
     Copy,

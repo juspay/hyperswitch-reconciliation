@@ -1,5 +1,10 @@
+use std::path::PathBuf;
+
 use common_enums::ReportRunStatus;
-use common_types::reporting::ReportRunData;
+use common_types::{
+    date_time::DefinedTimeRange,
+    reporting::{ReportScheduleHistoryData, ReportScheduleHistoryDataV1},
+};
 use common_utils::{date_time, id_generation::generate_id_with_default_len};
 use diesel::{AsChangeset, Insertable, Queryable};
 use time::PrimitiveDateTime;
@@ -15,11 +20,7 @@ pub struct ReportScheduleHistory {
     pub profile_id: String,
     pub status: ReportRunStatus,
     pub scheduler_execution_id: String,
-    pub generate_job_id: Option<String>,
-    pub deliver_job_id: Option<String>,
-    pub window_start: PrimitiveDateTime,
-    pub window_end: PrimitiveDateTime,
-    pub data: Option<ReportRunData>,
+    pub data: ReportScheduleHistoryData,
     pub version: i32,
     pub discarded_at: Option<PrimitiveDateTime>,
     pub discarded_status: Option<ReportRunStatus>,
@@ -36,11 +37,7 @@ pub struct ReportScheduleHistoryNew {
     pub profile_id: String,
     pub status: ReportRunStatus,
     pub scheduler_execution_id: String,
-    pub generate_job_id: Option<String>,
-    pub deliver_job_id: Option<String>,
-    pub window_start: PrimitiveDateTime,
-    pub window_end: PrimitiveDateTime,
-    pub data: Option<ReportRunData>,
+    pub data: ReportScheduleHistoryData,
     pub version: i32,
     pub discarded_at: Option<PrimitiveDateTime>,
     pub discarded_status: Option<ReportRunStatus>,
@@ -54,11 +51,10 @@ impl ReportScheduleHistoryNew {
         report_schedule_id: String,
         profile_id: String,
         scheduler_execution_id: String,
-        generate_job_id: String,
-        window_start: PrimitiveDateTime,
-        window_end: PrimitiveDateTime,
+        window: DefinedTimeRange,
     ) -> Self {
         let now = date_time::now();
+
         Self {
             id: generate_id_with_default_len("rpt_hist"),
             report_schedule_history_id,
@@ -66,11 +62,7 @@ impl ReportScheduleHistoryNew {
             profile_id,
             status: ReportRunStatus::GenerationPending,
             scheduler_execution_id,
-            generate_job_id: Some(generate_job_id),
-            deliver_job_id: None,
-            window_start,
-            window_end,
-            data: None,
+            data: ReportScheduleHistoryData::V1(ReportScheduleHistoryDataV1::Pending { window }),
             version: 1,
             discarded_at: None,
             discarded_status: None,
@@ -84,38 +76,70 @@ impl ReportScheduleHistoryNew {
         update: ReportScheduleHistoryVersionUpdate,
     ) -> Self {
         let now = date_time::now();
-        let mut deliver_job_id = previous.deliver_job_id;
-        let mut data = previous.data;
+        let window = *previous.data.window();
 
-        let status = match update {
-            ReportScheduleHistoryVersionUpdate::GenerationProcessingUpdate => {
-                ReportRunStatus::GenerationProcessing
-            }
-            ReportScheduleHistoryVersionUpdate::GenerationProcessedUpdate { data: new_data } => {
-                data = Some(new_data);
-                ReportRunStatus::GenerationProcessed
-            }
-            ReportScheduleHistoryVersionUpdate::GenerationFailedUpdate { data: new_data } => {
-                data = Some(new_data);
-                ReportRunStatus::GenerationFailed
-            }
+        let (status, data) = match update {
+            ReportScheduleHistoryVersionUpdate::GenerationProcessingUpdate => (
+                ReportRunStatus::GenerationProcessing,
+                ReportScheduleHistoryDataV1::Pending { window },
+            ),
+            ReportScheduleHistoryVersionUpdate::GenerationProcessedUpdate { file_key } => (
+                ReportRunStatus::GenerationProcessed,
+                ReportScheduleHistoryDataV1::Generated { window, file_key },
+            ),
+            ReportScheduleHistoryVersionUpdate::GenerationFailedUpdate { error_message } => (
+                ReportRunStatus::GenerationFailed,
+                ReportScheduleHistoryDataV1::GenerationFailed {
+                    window,
+                    error_message,
+                },
+            ),
             ReportScheduleHistoryVersionUpdate::DeliveryPendingUpdate {
-                deliver_job_id: job_id,
-            } => {
-                deliver_job_id = Some(job_id);
-                ReportRunStatus::DeliveryPending
-            }
-            ReportScheduleHistoryVersionUpdate::DeliveryProcessingUpdate => {
-                ReportRunStatus::DeliveryProcessing
-            }
-            ReportScheduleHistoryVersionUpdate::DeliveryProcessedUpdate { data: new_data } => {
-                data = Some(new_data);
-                ReportRunStatus::DeliveryProcessed
-            }
-            ReportScheduleHistoryVersionUpdate::DeliveryFailedUpdate { data: new_data } => {
-                data = Some(new_data);
-                ReportRunStatus::DeliveryFailed
-            }
+                file_key,
+                deliver_job_id,
+            } => (
+                ReportRunStatus::DeliveryPending,
+                ReportScheduleHistoryDataV1::Delivery {
+                    window,
+                    file_key,
+                    deliver_job_id,
+                },
+            ),
+            ReportScheduleHistoryVersionUpdate::DeliveryProcessingUpdate {
+                file_key,
+                deliver_job_id,
+            } => (
+                ReportRunStatus::DeliveryProcessing,
+                ReportScheduleHistoryDataV1::Delivery {
+                    window,
+                    file_key,
+                    deliver_job_id,
+                },
+            ),
+            ReportScheduleHistoryVersionUpdate::DeliveryProcessedUpdate {
+                file_key,
+                deliver_job_id,
+            } => (
+                ReportRunStatus::DeliveryProcessed,
+                ReportScheduleHistoryDataV1::Delivery {
+                    window,
+                    file_key,
+                    deliver_job_id,
+                },
+            ),
+            ReportScheduleHistoryVersionUpdate::DeliveryFailedUpdate {
+                file_key,
+                deliver_job_id,
+                error_message,
+            } => (
+                ReportRunStatus::DeliveryFailed,
+                ReportScheduleHistoryDataV1::DeliveryFailed {
+                    window,
+                    file_key,
+                    deliver_job_id,
+                    error_message,
+                },
+            ),
         };
 
         Self {
@@ -125,11 +149,7 @@ impl ReportScheduleHistoryNew {
             profile_id: previous.profile_id,
             status,
             scheduler_execution_id: previous.scheduler_execution_id,
-            generate_job_id: previous.generate_job_id,
-            deliver_job_id,
-            window_start: previous.window_start,
-            window_end: previous.window_end,
-            data,
+            data: ReportScheduleHistoryData::V1(data),
             version: previous.version + 1,
             discarded_at: None,
             discarded_status: None,
@@ -142,12 +162,29 @@ impl ReportScheduleHistoryNew {
 #[derive(Debug, Clone)]
 pub enum ReportScheduleHistoryVersionUpdate {
     GenerationProcessingUpdate,
-    GenerationProcessedUpdate { data: ReportRunData },
-    GenerationFailedUpdate { data: ReportRunData },
-    DeliveryPendingUpdate { deliver_job_id: String },
-    DeliveryProcessingUpdate,
-    DeliveryProcessedUpdate { data: ReportRunData },
-    DeliveryFailedUpdate { data: ReportRunData },
+    GenerationProcessedUpdate {
+        file_key: PathBuf,
+    },
+    GenerationFailedUpdate {
+        error_message: String,
+    },
+    DeliveryPendingUpdate {
+        file_key: PathBuf,
+        deliver_job_id: String,
+    },
+    DeliveryProcessingUpdate {
+        file_key: PathBuf,
+        deliver_job_id: String,
+    },
+    DeliveryProcessedUpdate {
+        file_key: PathBuf,
+        deliver_job_id: String,
+    },
+    DeliveryFailedUpdate {
+        file_key: PathBuf,
+        deliver_job_id: String,
+        error_message: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -167,6 +204,7 @@ pub struct ReportScheduleHistoryUpdateInternal {
 impl From<ReportScheduleHistoryUpdate> for ReportScheduleHistoryUpdateInternal {
     fn from(update: ReportScheduleHistoryUpdate) -> Self {
         let now = date_time::now();
+
         match update {
             ReportScheduleHistoryUpdate::DiscardUpdate { original_status } => Self {
                 status: ReportRunStatus::Discarded,

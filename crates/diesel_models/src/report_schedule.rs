@@ -1,6 +1,9 @@
-use common_types::reporting::ReportScheduleData;
-use common_utils::date_time;
-use diesel::{Insertable, Queryable};
+use common_types::reporting::{ReportTrigger, ReportType};
+use common_utils::{date_time, encryption::Encryption};
+use diesel::{
+    deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb, Insertable, Queryable,
+};
+use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
 use crate::schema::report_schedule;
@@ -54,3 +57,27 @@ impl ReportScheduleNew {
         }
     }
 }
+
+/// Lives here, not in `common_types`, because it contains `Encryption`.
+#[derive(Clone, Debug, Deserialize, Serialize, AsExpression, FromSqlRow)]
+#[diesel(sql_type = Jsonb)]
+#[serde(tag = "data_version", rename_all = "snake_case")]
+pub enum ReportScheduleData {
+    V1(ReportScheduleDataV1),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ReportScheduleDataV1 {
+    pub report_type: ReportType,
+    pub delivery: ReportDelivery,
+    pub trigger: ReportTrigger,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "delivery_type", rename_all = "snake_case")]
+pub enum ReportDelivery {
+    Email { emails: Vec<Encryption> },
+    Webhook { url: String },
+}
+
+common_utils::impl_to_sql_from_sql_json!(ReportScheduleData);
