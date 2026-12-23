@@ -124,27 +124,9 @@ impl AuthValidator for InternalApiKeyAuth {
 }
 
 #[derive(Debug)]
-pub enum Check {
-    Permission(Permission),
-    Resource(ResourceId),
-}
-
-#[derive(Debug)]
 pub enum ResourceId {
     Merchant(MerchantId),
     Profile(String),
-}
-
-impl From<Permission> for Check {
-    fn from(permission: Permission) -> Self {
-        Self::Permission(permission)
-    }
-}
-
-impl From<ResourceId> for Check {
-    fn from(resource: ResourceId) -> Self {
-        Self::Resource(resource)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,22 +141,36 @@ enum Credential<'a> {
 }
 
 #[derive(Debug)]
-pub struct Auth {
+pub struct NeedsPermission;
+
+#[derive(Debug)]
+pub struct Auth<P = Permission> {
     accepts: Vec<AuthType>,
-    checks: Vec<Check>,
+    permission: P,
+    resources: Vec<ResourceId>,
 }
 
-impl Auth {
+impl Auth<NeedsPermission> {
     pub fn new<const N: usize>(accepts: [AuthType; N]) -> Self {
-        const { assert!(N > 0, "Auth::new needs at least one AuthType") };
         Self {
             accepts: accepts.to_vec(),
-            checks: Vec::new(),
+            permission: NeedsPermission,
+            resources: Vec::new(),
         }
     }
 
-    pub fn check(mut self, check: impl Into<Check>) -> Self {
-        self.checks.push(check.into());
+    pub fn check(self, permission: Permission) -> Auth<Permission> {
+        Auth {
+            accepts: self.accepts,
+            permission,
+            resources: self.resources,
+        }
+    }
+}
+
+impl Auth<Permission> {
+    pub fn check(mut self, resource: ResourceId) -> Self {
+        self.resources.push(resource);
         self
     }
 
@@ -263,10 +259,9 @@ impl Auth {
     }
 
     fn check_resources(&self, auth: &AuthContext) -> Result<(), ReconAppError> {
-        let in_scope = self.checks.iter().all(|check| match check {
-            Check::Permission(_) => true,
-            Check::Resource(ResourceId::Merchant(merchant_id)) => *merchant_id == auth.merchant_id,
-            Check::Resource(ResourceId::Profile(profile_id)) => *profile_id == auth.profile_id,
+        let in_scope = self.resources.iter().all(|resource| match resource {
+            ResourceId::Merchant(merchant_id) => *merchant_id == auth.merchant_id,
+            ResourceId::Profile(profile_id) => *profile_id == auth.profile_id,
         });
 
         if in_scope {
@@ -278,7 +273,7 @@ impl Auth {
     }
 }
 
-impl AuthValidator for Auth {
+impl AuthValidator for Auth<Permission> {
     type AuthData = AuthContext;
 
     async fn validate(
@@ -292,25 +287,18 @@ impl AuthValidator for Auth {
                 self.check_resources(&auth)?;
                 validate_merchant_and_profile(&state, &auth.merchant_id, &auth.profile_id).await?;
 
-                for check in &self.checks {
-                    match check {
-                        Check::Permission(permission) => {
-                            state
-                                .user_client
-                                .authorize_user_token(
-                                    auth.merchant_id.clone(),
-                                    auth.profile_id.clone(),
-                                    AuthorizeUserTokenRequest {
-                                        token: Secret::new(token.to_string()),
-                                        permission: *permission,
-                                    },
-                                )
-                                .await
-                                .switch()?;
-                        }
-                        Check::Resource(_) => {}
-                    }
-                }
+                state
+                    .user_client
+                    .authorize_user_token(
+                        auth.merchant_id.clone(),
+                        auth.profile_id.clone(),
+                        AuthorizeUserTokenRequest {
+                            token: Secret::new(token.to_string()),
+                            permission: self.permission,
+                        },
+                    )
+                    .await
+                    .switch()?;
 
                 Ok(auth)
             }

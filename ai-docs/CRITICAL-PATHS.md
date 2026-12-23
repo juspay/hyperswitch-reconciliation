@@ -4,7 +4,7 @@
 <!-- AI-UPDATED: 2026-12-22 - Auth replaces JwtAuth/JwtOrApiKey -->
 - **Gotcha**: JWT tokens encode merchant_id, profile_id, AND user_id
 - **Gotcha**: Path parameters MUST match JWT claims or request fails
-- **Gotcha**: One validator, `Auth`, for every merchant-scoped route. A path id is only checked if the route adds `.check(ResourceId::Profile(id))` / `.check(ResourceId::Merchant(id))`
+- **Gotcha**: One validator, `Auth`, for every merchant-scoped route. A route cannot compile without `.check(Permission::..)` first. A path id is only checked if the route adds `.check(ResourceId::Profile(id))` / `.check(ResourceId::Merchant(id))`
 - **Gotcha**: Bootstrap endpoint creates merchant + profile only (no token returned)
 - **Critical**: JWT claims MUST include non-empty `user_id` - validation fails otherwise
 - **Critical**: AdminApiAuth uses `Authorization: admin-api-key=<secret>`, NOT `Bearer`; API keys use `Authorization: api-key=<key>` + `x-profile-id`

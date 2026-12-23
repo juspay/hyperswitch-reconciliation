@@ -17,13 +17,18 @@ Merchant-scoped routes use one validator, `Auth`. It always returns
 route needs. Don't add per-route context types or a second validator; a merchant-level route
 ignores `profile_id`.
 
-`Auth::new([..])` lists the auth types the route accepts; `.check(..)` adds what is required of
-the caller.
+`Auth::new([..])` lists the auth types the route accepts. The first `.check(..)` must be the
+route's `Permission`; after it, `.check(..)` takes the path ids to match.
+
+**A permission is mandatory, by type.** `Auth::new` returns `Auth<NeedsPermission>`, which is not
+an `AuthValidator`; only `.check(Permission)` turns it into a usable `Auth`. A route without a
+permission, or with `.check(ResourceId::..)` first, does not compile. There is deliberately no
+permission-less form: add one to the `NeedsPermission` state only when a route really needs it.
+
+An empty list is not rejected at compile time. `Auth::new([])` accepts no auth type, so the route
+answers 401 to everyone.
 
 ```rust
-// any dashboard user of the JWT's profile
-Auth::new([AuthType::Dashboard])
-
 Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead)
 
 // path id must match the credential
@@ -54,10 +59,11 @@ api::server_wrap(
 
 - The scheme in the header picks the auth type; there is no fallback. A type the route doesn't
   list → 401. Keep the list in step with the route's OpenAPI `security(...)`.
-- `Check::Permission(P)`: the JWT's user must hold `P`, checked via Hyperswitch `authorize_user_token`. **Not applied to API keys** — a key is not
-  checked against any permission. API keys are enabled today on `POST /transactions/v2/list` and
+- `.check(Permission)`: the JWT's user must hold it, checked via Hyperswitch
+  `authorize_user_token`. **Not applied to API keys** — a key is not checked against any
+  permission, even though the route has to name one. API keys are enabled today on `POST /transactions/v2/list` and
   `POST /staging_entries/v2`.
-- `Check::Resource(ResourceId::Profile(id) | ResourceId::Merchant(id))`: the path id must equal
+- `.check(ResourceId::Profile(id) | ResourceId::Merchant(id))`: the path id must equal
   the authenticated one, else 401. Applies to both credentials.
 
 ## Adding an auth type
@@ -65,14 +71,14 @@ Only for credentials that prove a merchant and profile (anything else is its own
 `AdminApiAuth`). Add an `AuthType` variant, a `Credential` variant with its header scheme, and a
 `Principal` variant. `Auth::validate` matches on `Credential` without `_`, so the compiler stops
 there until the new type's authentication is written. Decide explicitly whether
-`Check::Permission` applies to it. No route accepts the new type until it lists it.
+the route's permission applies to it. No route accepts the new type until it lists it.
 
 ## How a JWT is authenticated
 Recon decodes the JWT with the shared `auth.jwt_secret` and reads `user_id`, `merchant_id` and
-`profile_id` from its claims (`user_id` must be non-empty). In order: `Check::Resource` ids are
-compared, the merchant and profile are looked up locally and must belong together, then each
-`Check::Permission` is sent to Hyperswitch (`POST /user/internal/authorize`), one call per
-permission. A route with no permission check makes no Hyperswitch call.
+`profile_id` from its claims (`user_id` must be non-empty). In order: path ids are
+compared, the merchant and profile are looked up locally and must belong together, then the
+route's permission is sent to Hyperswitch (`POST /user/internal/authorize`). Every JWT request
+makes that one call.
 
 Tests mint their own JWTs with the test `jwt_secret` (`tests/common.rs`); `mock_user_client`
 grants every permission.
@@ -119,7 +125,7 @@ Account: { scopes: [Read, Write], entities: [Profile, Merchant] },
 - Using `AdminApiAuth` for user-scoped operations (use `Auth`).
 - Reusing the admin key for service-to-service calls; a leaked admin key could then create merchants.
 - Leaving a system-triggered route on `NoAuth` when the caller can send the internal key.
-- Taking a path `profile_id` / `merchant_id` without a `Check::Resource` for it.
+- Taking a path `profile_id` / `merchant_id` without a `.check(ResourceId::..)` for it.
 - Writing a non-user id into `modified_by`.
 - Forgetting the OpenAPI `security(...)` entry.
 
