@@ -41,6 +41,9 @@ faas_backend = "noop"
 [scheduler]
 scheduler_backend = "noop"
 
+[redis]
+redis_backend = "noop"
+
 [ingestion_service]
 transformation_base_url = "http://localhost:8080"
 
