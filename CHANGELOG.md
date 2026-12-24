@@ -4,6 +4,31 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.24.0
+
+### Features
+
+- **external-services:** Add Redis with pluggable backends ([#66](https://github.com/juspay/hyperswitch-reconciliation/pull/66)) ([`306a44f`](https://github.com/juspay/hyperswitch-reconciliation/commit/306a44f67a7d9dab6e6cea3606f4523c97e76e5a))
+- **recon-engine:**
+  - Aggregate account balance updates into one ordered flush per transaction ([#84](https://github.com/juspay/hyperswitch-reconciliation/pull/84)) ([`f47e52c`](https://github.com/juspay/hyperswitch-reconciliation/commit/f47e52c4639dcaf7ce862568f6d0147ff2ccca6d))
+  - Add lane model for partitioning reconciliation inputs ([#85](https://github.com/juspay/hyperswitch-reconciliation/pull/85)) ([`099c2f8`](https://github.com/juspay/hyperswitch-reconciliation/commit/099c2f84b95ad609e7dc24ba7e756c5cfa13c783))
+
+### Bug Fixes
+
+- **auth:** Enforce account and audit permissions ([#21](https://github.com/juspay/hyperswitch-reconciliation/pull/21)) ([`2558396`](https://github.com/juspay/hyperswitch-reconciliation/commit/2558396155595cc02368517610de17c83f90c853))
+
+### Testing
+
+- **recon-engine:** Add sequential balance characterization baselines ([#83](https://github.com/juspay/hyperswitch-reconciliation/pull/83)) ([`41cb546`](https://github.com/juspay/hyperswitch-reconciliation/commit/41cb54630882c82f391dc5fa35c5c02d98801fac))
+
+### Miscellaneous Tasks
+
+- **reporting:** Remove additional email recipients ([#81](https://github.com/juspay/hyperswitch-reconciliation/pull/81)) ([`dd07e7b`](https://github.com/juspay/hyperswitch-reconciliation/commit/dd07e7b2f604d318465f817e8263fac661a2311f))
+
+**Full Changelog:** [`2026.12.11.0...2026.12.24.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.11.0...2026.12.24.0)
+
+- - -
+
 ## 2026.12.11.0
 
 ### Features
