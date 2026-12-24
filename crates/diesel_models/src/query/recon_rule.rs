@@ -85,6 +85,31 @@ impl ReconRule {
         })
     }
 
+    pub async fn list_active_by_rule_ids(
+        conn: &impl ReadConnection,
+        profile_id: &str,
+        rule_ids: Vec<String>,
+    ) -> StorageResult<Vec<Self>> {
+        let query = dsl::recon_rule
+            .filter(dsl::profile_id.eq(profile_id.to_owned()))
+            .filter(dsl::id.eq_any(rule_ids.clone()))
+            .filter(dsl::is_active.eq(true));
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<recon_rule::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!(
+                "Error while fetching active recon rules for profile_id: {profile_id} and rule_ids: {rule_ids:?}"
+            )
+        })
+    }
+
     pub async fn update_by_rule_id(
         conn: &impl WriteConnection,
         rule_id: &str,
