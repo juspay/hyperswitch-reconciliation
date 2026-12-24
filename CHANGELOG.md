@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.24.1
+
+### Performance
+
+- **db:** Index pending entries in linking processor order ([#87](https://github.com/juspay/hyperswitch-reconciliation/pull/87)) ([`2c5cf20`](https://github.com/juspay/hyperswitch-reconciliation/commit/2c5cf2081ed36d61dfb23c724b696aad236fd03e))
+
+**Full Changelog:** [`2026.12.24.0...2026.12.24.1`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.24.0...2026.12.24.1)
+
+- - -
+
 ## 2026.12.24.0
 
 ### Features
