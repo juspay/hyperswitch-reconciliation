@@ -17,7 +17,7 @@ pub mod processor_settings;
 pub async fn run_processor<Work: LaneWork>(
     work: Work,
     mut switches: ProcessorSwitches,
-    activity: watch::Sender<ProcessorActivity<Work::LaneKey>>,
+    activity: watch::Sender<ProcessorActivity<Work::ProcessorLane>>,
 ) {
     let processor_type = Work::PROCESSOR_TYPE;
     logging::info!("{processor_type} processor task started");

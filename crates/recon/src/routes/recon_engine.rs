@@ -3,7 +3,9 @@ use utoipa::OpenApi;
 
 use api_models::{
     lane_processor::{ProcessorStatusRequest, ProcessorStatusResponse},
-    recon_engine::{ReconLaneKeyResponse, ReconProcessorStatusRequest, ReconTriggerResponse},
+    recon_engine::{
+        ReconLaneKeyResponse, ReconLaneResponse, ReconProcessorStatusRequest, ReconTriggerResponse,
+    },
 };
 use common_enums::ReconProcessorStatus;
 
@@ -21,7 +23,8 @@ use super::AppState;
     components(
         schemas(
             ReconTriggerResponse,
-            ProcessorStatusResponse<ReconProcessorStatus, ReconLaneKeyResponse>,
+            ProcessorStatusResponse<ReconProcessorStatus, ReconLaneResponse>,
+            ReconLaneResponse,
             ReconLaneKeyResponse,
             ProcessorStatusRequest<ReconProcessorStatus>
         )
@@ -97,7 +100,7 @@ pub async fn process_duplicate_staging_entry(
     path = "/recon_engine/processor/status",
     tag = "Recon Engine",
     responses(
-        (status = 200, description = "Current processor status and lane processing settings", body = ProcessorStatusResponse<ReconProcessorStatus, ReconLaneKeyResponse>),
+        (status = 200, description = "Current processor status and lane processing settings", body = ProcessorStatusResponse<ReconProcessorStatus, ReconLaneResponse>),
         (status = 500, description = "Internal server error"),
     ),
     security(("ApiKey" = [])),

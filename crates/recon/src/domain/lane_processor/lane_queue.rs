@@ -10,13 +10,13 @@ pub enum LaneTurnOutcome {
 }
 
 #[derive(Debug)]
-pub struct LaneQueue<Key> {
-    current_lanes: BTreeSet<Lane<Key>>,
-    lanes_waiting_for_a_turn: VecDeque<Lane<Key>>,
-    lanes_taking_a_turn: Vec<Lane<Key>>,
+pub struct LaneQueue<ProcessorLane> {
+    current_lanes: BTreeSet<ProcessorLane>,
+    lanes_waiting_for_a_turn: VecDeque<ProcessorLane>,
+    lanes_taking_a_turn: Vec<ProcessorLane>,
 }
 
-impl<Key> Default for LaneQueue<Key> {
+impl<ProcessorLane> Default for LaneQueue<ProcessorLane> {
     fn default() -> Self {
         Self {
             current_lanes: BTreeSet::new(),
@@ -26,16 +26,16 @@ impl<Key> Default for LaneQueue<Key> {
     }
 }
 
-impl<Key: Clone + Ord> LaneQueue<Key> {
-    pub fn replace_with_discovered_lanes(&mut self, discovered_lanes: Vec<Lane<Key>>) {
+impl<ProcessorLane: Lane> LaneQueue<ProcessorLane> {
+    pub fn replace_with_discovered_lanes(&mut self, discovered_lanes: Vec<ProcessorLane>) {
         self.current_lanes = discovered_lanes.into_iter().collect();
 
         self.lanes_waiting_for_a_turn
             .retain(|waiting_lane| self.current_lanes.contains(waiting_lane));
 
-        let lanes_already_waiting: BTreeSet<&Lane<Key>> =
+        let lanes_already_waiting: BTreeSet<&ProcessorLane> =
             self.lanes_waiting_for_a_turn.iter().collect();
-        let lanes_to_start_waiting: Vec<Lane<Key>> = self
+        let lanes_to_start_waiting: Vec<ProcessorLane> = self
             .current_lanes
             .iter()
             .filter(|lane| {
@@ -46,17 +46,17 @@ impl<Key: Clone + Ord> LaneQueue<Key> {
         self.lanes_waiting_for_a_turn.extend(lanes_to_start_waiting);
     }
 
-    fn overlaps_a_turn_in_progress(&self, lane: &Lane<Key>) -> bool {
+    fn overlaps_a_turn_in_progress(&self, lane: &ProcessorLane) -> bool {
         self.lanes_taking_a_turn
             .iter()
-            .any(|lane_taking_a_turn| !lane_taking_a_turn.keys.is_disjoint(&lane.keys))
+            .any(|lane_taking_a_turn| lane_taking_a_turn.overlaps(lane))
     }
 
-    pub fn current_lanes(&self) -> &BTreeSet<Lane<Key>> {
+    pub fn current_lanes(&self) -> &BTreeSet<ProcessorLane> {
         &self.current_lanes
     }
 
-    pub fn lanes_taking_a_turn(&self) -> &[Lane<Key>] {
+    pub fn lanes_taking_a_turn(&self) -> &[ProcessorLane] {
         &self.lanes_taking_a_turn
     }
 
@@ -64,7 +64,7 @@ impl<Key: Clone + Ord> LaneQueue<Key> {
         self.lanes_waiting_for_a_turn.len()
     }
 
-    pub fn start_next_turn(&mut self, max_active_lanes: usize) -> Option<Lane<Key>> {
+    pub fn start_next_turn(&mut self, max_active_lanes: usize) -> Option<ProcessorLane> {
         if self.lanes_taking_a_turn.len() >= max_active_lanes {
             return None;
         }
@@ -73,7 +73,7 @@ impl<Key: Clone + Ord> LaneQueue<Key> {
         Some(lane)
     }
 
-    pub fn turn_ended(&mut self, lane: Lane<Key>, outcome: LaneTurnOutcome) {
+    pub fn turn_ended(&mut self, lane: ProcessorLane, outcome: LaneTurnOutcome) {
         self.lanes_taking_a_turn
             .retain(|lane_taking_a_turn| lane_taking_a_turn != &lane);
         let lane_is_still_current = self.current_lanes.contains(&lane);
@@ -92,17 +92,28 @@ impl<Key: Clone + Ord> LaneQueue<Key> {
 mod tests {
     use super::*;
 
-    fn lane_with_keys(keys: &[&'static str]) -> Lane<&'static str> {
-        Lane {
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct LaneOfKeys {
+        keys: BTreeSet<&'static str>,
+    }
+
+    impl Lane for LaneOfKeys {
+        fn overlaps(&self, other_lane: &Self) -> bool {
+            !self.keys.is_disjoint(&other_lane.keys)
+        }
+    }
+
+    fn lane_with_keys(keys: &[&'static str]) -> LaneOfKeys {
+        LaneOfKeys {
             keys: keys.iter().copied().collect(),
         }
     }
 
-    fn lane(key: &'static str) -> Lane<&'static str> {
+    fn lane(key: &'static str) -> LaneOfKeys {
         lane_with_keys(&[key])
     }
 
-    fn queue_with(lanes: &[Lane<&'static str>]) -> LaneQueue<&'static str> {
+    fn queue_with(lanes: &[LaneOfKeys]) -> LaneQueue<LaneOfKeys> {
         let mut queue = LaneQueue::default();
         queue.replace_with_discovered_lanes(lanes.to_vec());
         queue

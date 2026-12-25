@@ -6,8 +6,6 @@ use thiserror::Error;
 use time::PrimitiveDateTime;
 use tokio::sync::watch;
 
-use crate::domain::lane_processor::lane::Lane;
-
 pub const MAX_ACTIVE_LANES: u16 = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,13 +58,13 @@ pub enum ProcessorSettingsError {
 pub type ProcessorSettingsResult<T> = Result<T, Report<ProcessorSettingsError>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProcessorActivity<Key> {
-    pub lanes_being_worked: Vec<Lane<Key>>,
+pub struct ProcessorActivity<ProcessorLane> {
+    pub lanes_being_worked: Vec<ProcessorLane>,
     pub lanes_waiting: usize,
     pub last_discovery_at: Option<PrimitiveDateTime>,
 }
 
-impl<Key> Default for ProcessorActivity<Key> {
+impl<ProcessorLane> Default for ProcessorActivity<ProcessorLane> {
     fn default() -> Self {
         Self {
             lanes_being_worked: Vec::new(),
@@ -77,13 +75,13 @@ impl<Key> Default for ProcessorActivity<Key> {
 }
 
 #[derive(Clone)]
-pub struct ProcessorHandle<Key> {
+pub struct ProcessorHandle<ProcessorLane> {
     settings: watch::Sender<ProcessorSettings>,
     lane_shape_changes: watch::Sender<u64>,
-    activity: watch::Receiver<ProcessorActivity<Key>>,
+    activity: watch::Receiver<ProcessorActivity<ProcessorLane>>,
 }
 
-impl<Key: Clone> ProcessorHandle<Key> {
+impl<ProcessorLane: Clone> ProcessorHandle<ProcessorLane> {
     pub fn settings(&self) -> ProcessorSettings {
         *self.settings.borrow()
     }
@@ -92,7 +90,7 @@ impl<Key: Clone> ProcessorHandle<Key> {
         self.settings.send_modify(update);
     }
 
-    pub fn activity(&self) -> ProcessorActivity<Key> {
+    pub fn activity(&self) -> ProcessorActivity<ProcessorLane> {
         self.activity.borrow().clone()
     }
 
@@ -108,10 +106,10 @@ impl<Key: Clone> ProcessorHandle<Key> {
     }
 }
 
-pub fn processor_channels<Key>() -> (
-    ProcessorHandle<Key>,
+pub fn processor_channels<ProcessorLane>() -> (
+    ProcessorHandle<ProcessorLane>,
     ProcessorSwitches,
-    watch::Sender<ProcessorActivity<Key>>,
+    watch::Sender<ProcessorActivity<ProcessorLane>>,
 ) {
     let (settings, settings_receiver) = watch::channel(ProcessorSettings::default());
     let (lane_shape_changes, lane_shape_changes_receiver) = watch::channel(0);

@@ -28,7 +28,7 @@ impl StagingEntryLaneWork {
 
 #[async_trait]
 impl LaneWork for StagingEntryLaneWork {
-    type LaneKey = ReconLaneKey;
+    type ProcessorLane = ReconLane;
     type PendingInput = StagingEntry;
 
     const PROCESSOR_TYPE: ProcessorType = ProcessorType::Recon;

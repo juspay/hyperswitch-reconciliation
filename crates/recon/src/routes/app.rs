@@ -9,7 +9,7 @@ use recon_interfaces::secrets_interface::secret_state::RawSecret;
 
 use crate::config::{Config, IngestionServiceConfig};
 use crate::domain::{
-    lane_processor::processor_settings::ProcessorHandle, recon_engine::lanes::ReconLaneKey,
+    lane_processor::processor_settings::ProcessorHandle, recon_engine::lanes::ReconLane,
 };
 use crate::openapi::create_openapi;
 use crate::routes::{api_key, search_entry_key, search_expectation, search_group};
@@ -44,7 +44,7 @@ pub struct AppState {
     pub faas: FaasHandler,
     pub scheduler: SchedulerHandler,
     pub ingestion: IngestionState,
-    pub recon_processor: ProcessorHandle<ReconLaneKey>,
+    pub recon_processor: ProcessorHandle<ReconLane>,
     pub linking_processor_status: watch::Sender<LinkingProcessorStatus>,
     pub flow_processor_status: watch::Sender<FlowProcessorStatus>,
     pub encryption_client: ApplicationEncryptionClient,

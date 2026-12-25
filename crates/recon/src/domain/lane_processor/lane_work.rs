@@ -1,5 +1,3 @@
-use std::fmt::Debug;
-
 use async_trait::async_trait;
 use error_stack::Report;
 use recon_env::logging;
@@ -26,18 +24,18 @@ pub enum ProcessorType {
 
 #[async_trait]
 pub trait LaneWork: Clone + Send + Sync + 'static {
-    type LaneKey: Clone + Debug + Ord + Send + Sync + 'static;
+    type ProcessorLane: Lane;
     type PendingInput: Send;
 
     const PROCESSOR_TYPE: ProcessorType;
 
     fn pending_input_id(pending_input: &Self::PendingInput) -> &str;
 
-    async fn lanes_with_pending_inputs(&self) -> LaneWorkResult<Vec<Lane<Self::LaneKey>>>;
+    async fn lanes_with_pending_inputs(&self) -> LaneWorkResult<Vec<Self::ProcessorLane>>;
 
     async fn find_oldest_pending_input_of_lane(
         &self,
-        lane: &Lane<Self::LaneKey>,
+        lane: &Self::ProcessorLane,
     ) -> LaneWorkResult<Option<Self::PendingInput>>;
 
     async fn find_oldest_pending_input_of_any_lane(

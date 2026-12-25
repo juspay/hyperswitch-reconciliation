@@ -26,7 +26,16 @@ impl ReconLaneKey {
     }
 }
 
-pub type ReconLane = Lane<ReconLaneKey>;
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ReconLane {
+    pub keys: BTreeSet<ReconLaneKey>,
+}
+
+impl Lane for ReconLane {
+    fn overlaps(&self, other_lane: &Self) -> bool {
+        !self.keys.is_disjoint(&other_lane.keys)
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileLanePlan {

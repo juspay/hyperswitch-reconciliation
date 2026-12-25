@@ -1,25 +1,21 @@
 use std::{num::NonZeroU32, time::Duration};
 
 use api_models::lane_processor::{
-    ProcessorActivityResponse, ProcessorLaneResponse, ProcessorStatusRequest,
-    ProcessorStatusResponse,
+    ProcessorActivityResponse, ProcessorStatusRequest, ProcessorStatusResponse,
 };
 use error_stack::{Report, ResultExt};
 
-use crate::domain::lane_processor::{
-    lane::Lane,
-    processor_settings::{
-        ProcessorHandle, ProcessorSettingsError, ProcessorSettingsResult, ProcessorStatus,
-        MAX_ACTIVE_LANES,
-    },
+use crate::domain::lane_processor::processor_settings::{
+    ProcessorHandle, ProcessorSettingsError, ProcessorSettingsResult, ProcessorStatus,
+    MAX_ACTIVE_LANES,
 };
 
-pub fn apply_processor_status_request<Key, Status>(
-    processor: &ProcessorHandle<Key>,
+pub fn apply_processor_status_request<ProcessorLane, Status>(
+    processor: &ProcessorHandle<ProcessorLane>,
     request: ProcessorStatusRequest<Status>,
 ) -> ProcessorSettingsResult<()>
 where
-    Key: Clone,
+    ProcessorLane: Clone,
     Status: Into<ProcessorStatus>,
 {
     if !processor.processor_is_alive() {
@@ -58,13 +54,13 @@ where
     Ok(())
 }
 
-pub fn processor_status_response<Key, Status, LaneKeyResponse>(
-    processor: &ProcessorHandle<Key>,
-) -> ProcessorSettingsResult<ProcessorStatusResponse<Status, LaneKeyResponse>>
+pub fn processor_status_response<ProcessorLane, Status, LaneResponse>(
+    processor: &ProcessorHandle<ProcessorLane>,
+) -> ProcessorSettingsResult<ProcessorStatusResponse<Status, LaneResponse>>
 where
-    Key: Clone,
+    ProcessorLane: Clone,
     Status: From<ProcessorStatus>,
-    LaneKeyResponse: From<Key>,
+    LaneResponse: From<ProcessorLane>,
 {
     let settings = processor.settings();
     let activity = processor.activity();
@@ -85,7 +81,7 @@ where
             lanes_being_worked: activity
                 .lanes_being_worked
                 .into_iter()
-                .map(lane_to_api_response)
+                .map(LaneResponse::from)
                 .collect(),
             lanes_waiting,
             last_discovery_at: activity.last_discovery_at,
@@ -100,15 +96,4 @@ fn duration_from_millis(millis: NonZeroU32) -> Duration {
 fn whole_millis(duration: Duration) -> ProcessorSettingsResult<u64> {
     u64::try_from(duration.as_millis())
         .change_context(ProcessorSettingsError::StatusValueOutOfRange)
-}
-
-fn lane_to_api_response<Key, LaneKeyResponse>(
-    lane: Lane<Key>,
-) -> ProcessorLaneResponse<LaneKeyResponse>
-where
-    LaneKeyResponse: From<Key>,
-{
-    ProcessorLaneResponse {
-        keys: lane.keys.into_iter().map(LaneKeyResponse::from).collect(),
-    }
 }

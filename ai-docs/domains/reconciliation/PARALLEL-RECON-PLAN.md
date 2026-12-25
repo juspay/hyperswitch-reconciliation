@@ -160,7 +160,7 @@ Known limitation of the evidence: the HTTP test harness cannot inject a database
 
 Computes the partitioning only. It does not read staging entries, schedule, or execute anything. The Stage 4 lane work is its only caller.
 
-- `crates/recon/src/domain/recon_engine/lanes.rs`: `LaneRole` (`Source` or `Target`, converted from a staging entry's processing mode and from a mapping row's account type), `ReconLaneKey` (account ID plus role), `ReconLane` (the shared `Lane` over that key: its set of keys, nothing else), `ProfileLanePlan::build` (each rule's keys are merged with every existing group they share a key with; lanes are ordered by smallest key so the plan is deterministic), `lane_for(&ReconLaneKey) -> Option<&ReconLane>`, and `load_lane_plans(store, profile_ids)`.
+- `crates/recon/src/domain/recon_engine/lanes.rs`: `LaneRole` (`Source` or `Target`, converted from a staging entry's processing mode and from a mapping row's account type), `ReconLaneKey` (account ID plus role), `ReconLane` (its set of keys, nothing else; it implements the shared `Lane` trait, and two lanes overlap when they share a key), `ProfileLanePlan::build` (each rule's keys are merged with every existing group they share a key with; lanes are ordered by smallest key so the plan is deterministic), `lane_for(&ReconLaneKey) -> Option<&ReconLane>`, and `load_lane_plans(store, profile_ids)`.
 - New read query `ReconRuleAccount::list_by_profile_ids` (the mapping rows joined to their rules, for a set of profiles), exposed as `list_recon_rule_accounts_by_profile_ids`. `load_lane_plans` builds the plans of all profiles with pending work from this one query.
 
 Simplifications agreed during review: lanes do not carry rule IDs, no strategy parsing, no validation step or error type, and therefore no sequential fallback for an invalid plan in Stage 4. The only failure when loading a plan is a database error.
@@ -206,7 +206,7 @@ Both indexes are built `CONCURRENTLY` in their own non-transactional migrations.
 
 ### Scheduler
 
-The lane machinery lives in `crates/recon/src/domain/lane_processor`, generic over the lane key, so that other processors can run on the same algorithm instead of copying it. No abstraction exists only for tests:
+The lane machinery lives in `crates/recon/src/domain/lane_processor`, generic over the lane type, so that other processors can run on the same algorithm instead of copying it. No abstraction exists only for tests:
 
 - `lane_processor::lane_queue`: `LaneQueue`, a plain struct holding the lanes of the latest discovery (the current lanes), which lanes wait for a turn and which are taking one. It decides which lane starts next within the limit and where a lane goes when its turn ends.
 - `lane_processor::lane_work`: the `LaneWork` trait, which is all a processor supplies: the lanes with pending inputs, the oldest pending input of a lane, the oldest pending input overall (for `global` mode), how to process one input, and the input's ID for log lines.

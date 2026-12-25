@@ -10,7 +10,6 @@ use tokio::{
 };
 
 use crate::domain::lane_processor::{
-    lane::Lane,
     lane_queue::{LaneQueue, LaneTurnOutcome},
     lane_work::{process_pending_input, LaneWork, LaneWorkResult},
     processor_settings::{ProcessorActivity, ProcessorSwitches},
@@ -19,11 +18,11 @@ use crate::domain::lane_processor::{
 pub struct LaneScheduler<Work: LaneWork> {
     work: Work,
     switches: ProcessorSwitches,
-    activity: watch::Sender<ProcessorActivity<Work::LaneKey>>,
-    queue: LaneQueue<Work::LaneKey>,
-    current_lanes: watch::Sender<BTreeSet<Lane<Work::LaneKey>>>,
+    activity: watch::Sender<ProcessorActivity<Work::ProcessorLane>>,
+    queue: LaneQueue<Work::ProcessorLane>,
+    current_lanes: watch::Sender<BTreeSet<Work::ProcessorLane>>,
     turns: JoinSet<LaneTurnOutcome>,
-    lane_of_each_turn: HashMap<task::Id, Lane<Work::LaneKey>>,
+    lane_of_each_turn: HashMap<task::Id, Work::ProcessorLane>,
     last_discovery_at: Option<Instant>,
     last_discovery_time: Option<PrimitiveDateTime>,
     lane_shape_change_count_at_last_discovery: u64,
@@ -34,7 +33,7 @@ impl<Work: LaneWork> LaneScheduler<Work> {
     pub fn new(
         work: Work,
         switches: ProcessorSwitches,
-        activity: watch::Sender<ProcessorActivity<Work::LaneKey>>,
+        activity: watch::Sender<ProcessorActivity<Work::ProcessorLane>>,
     ) -> Self {
         Self {
             work,
@@ -184,9 +183,9 @@ enum InputOutcome {
 
 async fn take_a_turn<Work: LaneWork>(
     work: Work,
-    lane: Lane<Work::LaneKey>,
+    lane: Work::ProcessorLane,
     switches: ProcessorSwitches,
-    current_lanes: watch::Receiver<BTreeSet<Lane<Work::LaneKey>>>,
+    current_lanes: watch::Receiver<BTreeSet<Work::ProcessorLane>>,
 ) -> LaneTurnOutcome {
     let turn_started_at = Instant::now();
     let turn_budget = switches.current().lane_turn_budget;
@@ -213,7 +212,7 @@ async fn take_a_turn<Work: LaneWork>(
 
 async fn process_oldest_pending_input_of_lane<Work: LaneWork>(
     work: &Work,
-    lane: &Lane<Work::LaneKey>,
+    lane: &Work::ProcessorLane,
 ) -> LaneWorkResult<InputOutcome> {
     let Some(pending_input) = work.find_oldest_pending_input_of_lane(lane).await? else {
         return Ok(InputOutcome::NothingPending);

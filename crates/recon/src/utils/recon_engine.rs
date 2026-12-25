@@ -1,4 +1,4 @@
-use api_models::recon_engine::ReconLaneKeyResponse;
+use api_models::recon_engine::{ReconLaneKeyResponse, ReconLaneResponse};
 use common_enums::{ReconProcessorStatus, ReconRuleAccountType, StagingEntryProcessingMode};
 use common_types::staging_entry::{ProcessingErrorType, ProcessingErrorTypeV1};
 use masking::Secret;
@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use crate::domain::{
     lane_processor::processor_settings::ProcessorStatus,
     recon_engine::{
-        lanes::{LaneRole, ReconLaneKey},
+        lanes::{LaneRole, ReconLane, ReconLaneKey},
         ProcessingError,
     },
 };
@@ -26,6 +26,14 @@ impl From<ProcessorStatus> for ReconProcessorStatus {
         match status {
             ProcessorStatus::Running => Self::Running,
             ProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<ReconLane> for ReconLaneResponse {
+    fn from(lane: ReconLane) -> Self {
+        Self {
+            keys: lane.keys.into_iter().map(Into::into).collect(),
         }
     }
 }

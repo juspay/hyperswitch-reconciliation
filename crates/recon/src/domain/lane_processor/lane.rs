@@ -1,6 +1,5 @@
-use std::collections::BTreeSet;
+use std::fmt::Debug;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Lane<Key> {
-    pub keys: BTreeSet<Key>,
+pub trait Lane: Clone + Debug + Ord + Send + Sync + 'static {
+    fn overlaps(&self, other_lane: &Self) -> bool;
 }

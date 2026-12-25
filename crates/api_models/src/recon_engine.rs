@@ -17,7 +17,12 @@ pub enum ReconTriggerResponse {
 pub type ReconProcessorStatusRequest = ProcessorStatusRequest<ReconProcessorStatus>;
 
 pub type ReconProcessorStatusResponse =
-    ProcessorStatusResponse<ReconProcessorStatus, ReconLaneKeyResponse>;
+    ProcessorStatusResponse<ReconProcessorStatus, ReconLaneResponse>;
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ReconLaneResponse {
+    pub keys: Vec<ReconLaneKeyResponse>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ReconLaneKeyResponse {
