@@ -20,6 +20,7 @@ pub type LaneWorkResult<T> = Result<T, Report<LaneWorkError>>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
 pub enum ProcessorType {
     Recon,
+    Linking,
 }
 
 #[async_trait]

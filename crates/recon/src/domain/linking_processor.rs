@@ -32,6 +32,8 @@ use crate::{
 };
 
 pub mod implementations;
+pub mod lane_work;
+pub mod lanes;
 pub mod link_orchestration;
 
 #[derive(Debug, Clone, Error)]

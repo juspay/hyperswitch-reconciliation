@@ -29,7 +29,7 @@ Before this work, the branch's background processors used a global queue with `B
 - `recon_rule_account` rows are in sync with each rule's strategy. The lane plan is built from those rows alone. The rule update path does not re-sync them when a strategy's accounts change; fixing that is a separate change.
 - Operators do not perform manual reconciliation, direct processing, force processing, void/post, or other manual mutations concurrently with background processing.
 - Existing linking timing and arrival-order limitations are accepted for this implementation.
-- Linking stays **globally sequential** initially. Parallelizing linking is a separate change.
+- Linking never processes two entries of one account at once. It runs on the same shared lane processor with one lane per account, and defaults to `global` mode; see the [linking notes](../linking/AGENT-NOTES.md).
 
 These are scope restrictions, not guarantees enforced by the current APIs. Relaxing them requires a new safety review.
 
@@ -88,7 +88,7 @@ Unambiguous pairs can link regardless of which side arrives first, but linking i
 - Whether an entry is observed as Posted or Archived can affect final/provisional linking behavior.
 - Historical physical-entry links and keys remain attached to old versions; new versions begin linking Pending.
 
-Keeping the linking worker globally sequential avoids introducing parallel linking races. It does **not** promise identical cross-lane arrival order or identical ambiguous linking outcomes compared with the old global reconciliation order. That limitation is accepted scope, not something the lane scheduler solves.
+Keeping linking sequential within each account avoids parallel linking races, since a link config and its keys belong to one account. It does **not** promise identical cross-lane arrival order or identical ambiguous linking outcomes compared with the old global reconciliation order. That limitation is accepted scope, not something the lane scheduler solves.
 
 ## Stage 1 — Sequential Characterization
 
@@ -250,7 +250,7 @@ No new mechanism. With `max_active_lanes` above one, show against a real databas
 - Cross-role physical-account overlap, including cyclic rule graphs, preserves all balance components with no deadlock and no input sent to manual review with an internal error.
 - Shared tolerance accounts are safe for balance persistence.
 - A slow lane does not delay others; stop and mode switches drain cleanly under load.
-- Linking remains globally sequential; accepted ambiguity/order limitations remain explicit.
+- Linking remains sequential within each account; accepted ambiguity/order limitations remain explicit.
 
 Compare parallel results with the sequential characterization at the lane boundary, not with an invented global ordering across independent lanes. These tests run the background processor, so they belong in `api::background_processor_test`: `.config/nextest.toml` gives that module every test slot, and each test must first run the processor in `global` mode until nothing is pending.
 

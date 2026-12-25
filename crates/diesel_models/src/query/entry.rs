@@ -1,6 +1,6 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_utils::chunking::chunked;
-use diesel::{debug_query, pg::Pg, prelude::*};
+use diesel::{debug_query, dsl::exists, pg::Pg, prelude::*};
 use error_stack::{Report, ResultExt};
 use futures::future;
 use recon_env::logging;
@@ -10,7 +10,10 @@ use crate::{
     entry::{Entry, EntryNew, EntryPage, EntryUpdateInternal, ExpectedEntryUpdateInternal},
     errors::DatabaseError,
     query::{account_balance::AccountBalanceAccumulator, generics},
-    schema::entry::{self, dsl},
+    schema::{
+        account,
+        entry::{self, dsl},
+    },
     search_duplicate::{SearchDuplicate, SearchDuplicateUpdate},
     StorageResult,
 };
@@ -558,16 +561,69 @@ impl Entry {
         })
     }
 
-    pub async fn list_linking_pending(
+    pub async fn find_oldest_linking_pending(
         conn: &impl ReadConnection,
-        limit: u16,
-    ) -> StorageResult<Vec<Self>> {
-        entry::table
-            .filter(entry::linking_status.eq(DieselEntryLinkingStatus::Pending))
-            .order((entry::created_at.asc(), entry::id.asc()))
-            .limit(i64::from(limit))
-            .load_async(conn.inner())
-            .await
-            .change_context(DatabaseError::Others)
+    ) -> StorageResult<Option<Self>> {
+        let query = dsl::entry
+            .filter(dsl::linking_status.eq(DieselEntryLinkingStatus::Pending))
+            .order((dsl::created_at.asc(), dsl::id.asc()))
+            .limit(1);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry::table, _, _>(
+            query.get_result_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .optional()
+        .change_context(DatabaseError::Others)
+        .attach("Error while finding the oldest entry pending linking")
+    }
+
+    pub async fn find_oldest_linking_pending_by_account_id(
+        conn: &impl ReadConnection,
+        account_id: &str,
+    ) -> StorageResult<Option<Self>> {
+        let query = dsl::entry
+            .filter(dsl::account_id.eq(account_id.to_owned()))
+            .filter(dsl::linking_status.eq(DieselEntryLinkingStatus::Pending))
+            .order(dsl::created_at.asc())
+            .limit(1);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry::table, _, _>(
+            query.get_result_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .optional()
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!("Error while finding the oldest entry pending linking of account {account_id}")
+        })
+    }
+
+    pub async fn list_account_ids_with_linking_pending(
+        conn: &impl ReadConnection,
+    ) -> StorageResult<Vec<String>> {
+        let linking_pending_entries = dsl::entry
+            .filter(dsl::account_id.eq(account::id))
+            .filter(dsl::linking_status.eq(DieselEntryLinkingStatus::Pending));
+
+        let query = account::table
+            .filter(exists(linking_pending_entries))
+            .select(account::id);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach("Error while listing accounts with entries pending linking")
     }
 }

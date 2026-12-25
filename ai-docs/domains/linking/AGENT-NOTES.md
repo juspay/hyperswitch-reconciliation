@@ -113,11 +113,13 @@ Example composite identifier stored in `link_search_identifier`:
 ## Processor and Worker Ownership
 
 - Server initialization spawns a separate linking processor, initially `Stopped`. Starting the recon processor does not start linking.
-- Admin endpoints: `GET /linking_processor/status` returns `{"status":"stopped"}` or `{"status":"running"}`; `POST` to the same path accepts that shape and returns HTTP 200.
-- Status-control authentication is `AdminApiAuth` (`Authorization: admin-api-key=<secret>`). Status lives in an in-process watch channel, is not persisted, and controls that application instance. Enqueue uses JWT authentication instead (see below).
-- Current processing fetches one pending entry at a time, ordered by `(created_at ASC, id ASC)`. It sleeps five seconds on an empty queue or a failed queue query.
-- **Future concurrency must partition by account.** No two workers may process entries belonging to the same account concurrently; processing within an account remains serialized. Since a link config is scoped to one account, this keeps both sides of a match under one worker.
-- Account ownership must remain exclusive across application instances and worker handoffs. This partitioning is planned, not implemented by the current global pending query. `BATCH_SIZE = 1` is only local serialization.
+- The processor runs on the shared lane processor (`domain/lane_processor`, described in the [reconciliation notes](../reconciliation/AGENT-NOTES.md)) through `linking_processor::lane_work::EntryLinkingLaneWork`. Do not copy the lane algorithm here; change it only in the shared module.
+- Admin endpoints: `GET /linking_processor/status` returns the status, the lane settings (`processing_mode`, `max_active_lanes`, `lane_turn_budget_ms`, `min_discovery_gap_ms`, `rediscovery_interval_ms`, `idle_poll_interval_ms`) and the current lane activity. `POST` to the same path takes any subset of those fields, rejects unknown fields, and returns HTTP 200. `max_active_lanes` above 64 returns 400 `LP_2003`.
+- Status-control authentication is `AdminApiAuth` (`Authorization: admin-api-key=<secret>`). Settings live in an in-process watch channel, are not persisted, and control that application instance. They reset on restart to stopped, `global`, one lane. Enqueue uses JWT authentication instead (see below).
+- **`global` mode** processes one pending entry at a time across all accounts, ordered by `(created_at ASC, id ASC)`. It pauses for `idle_poll_interval_ms` on an empty queue or a failed queue query; a settings change ends the pause early.
+- **`lanes` mode: a lane is one account** (`LinkingLane { account_id }`). Entries of one account are processed one at a time in `created_at` order, and up to `max_active_lanes` accounts run at once. There is no `id` tiebreak here, to keep the lane index small: IDs are random, so among entries of one account with the same `created_at` the order is arbitrary in either mode. Order across accounts is not preserved. Since a link config is scoped to one account and keys are looked up by config, both sides of a match stay in one lane.
+- **Never widen concurrency past the account.** No two workers may process entries of the same account at once. A lane smaller than the account (for example account plus rule or side) breaks matching.
+- Lane ownership is exclusive only inside one process. Running `lanes` mode, or the processor at all, on several application instances at once is not safe.
 - There are no row claims or locks around candidate selection. Unique indexes prevent duplicate entry/config keys and duplicate config/entry pairs, but do not enforce one final counterpart per entry. Concurrent workers can still consume the same posted candidate for different incoming entries; preserve the account ownership contract.
 
 ## Inline Processing
@@ -158,7 +160,7 @@ There are two deliberate error paths, following the recon engine's separation be
 - `LinkingProcessingError::DatabaseError` is stored as `LinkingProcessingErrorTypeV1::InternalError`, not a separate database-error payload. If persisting the failure itself fails, that error propagates and the entry can remain pending.
 - **No transformation ID** is explicitly recorded as `NoTransformationConfigFound`. **An ID whose lookup fails** follows the blocking path instead.
 - Transaction lookup/decryption and transformation/schema lookup failures propagate directly. These relationships are expected to be valid from transaction creation; do not silently skip the entry or convert this policy to best-effort processing.
-- The current loop discards per-entry results and immediately retries pending entries; it does not change processor status to `Stopped` on a hard failure. A reported `running` status therefore does not guarantee queue progress.
+- A blocking error is logged and the entry stays pending. In `global` mode it is retried immediately and blocks the whole queue; in `lanes` mode it blocks only its account's lane and is retried after the next discovery. The processor status does not change to `Stopped`, so a reported `running` status does not guarantee queue progress.
 - Failed entries are not automatically retried; explicit enqueue resets their linking state to Pending while preserving existing keys and links.
 
 ## Storage and Migration Gotchas
@@ -178,6 +180,7 @@ There are two deliberate error paths, following the recon engine's separation be
 - The unique index on `link_config(profile_id, account_id, priority)` covers active and inactive configs and supports profile/account lookup. There is no separate active-only config index.
 - Unique indexes enforce `search_entry_link_key(entry_id, link_config_id)` and `entry_link(link_config_id, confirmation_entry_id, transaction_entry_id)`. Neither includes status, and inserts have no upsert/conflict-ignore behavior. The linking tables have no foreign keys; profile/account/rule consistency remains application-owned.
 - Other indexes support key lookup by config/target key/hash, links by either entry ID, and pending-entry ordering.
+- `idx_entry_linking_pending_lane` on `entry (account_id, created_at) WHERE linking_status = 'pending'` (migration `2026-12-25-120000`, concurrent, `run_in_transaction = false`) serves both `lanes` mode queries: the per-account oldest pending entry, and the discovery of accounts that have pending entries (one `EXISTS` probe per account).
 - No migration converts legacy `link_with_rule` JSON into `link_config`. Supply link configs before processing entries; starting the processor alone does not enqueue historical rows.
 
 Runtime failure JSON for `NoLinkConfigFound`:
@@ -201,7 +204,8 @@ Paths are relative to the repository root.
 - `crates/recon/src/domain/linking_processor.rs`: processing pipeline, error handling, context types, `LinkingProcessor` trait.
 - `crates/recon/src/domain/linking_processor/link_orchestration.rs`: active config discovery and priority selection.
 - `crates/recon/src/domain/linking_processor/implementations.rs`: matching outcomes and atomic persistence; the adjacent `implementations/` directory contains `link_trigger.rs` and `link_matching_key.rs` for evaluation/extraction.
-- `crates/recon/src/core/linking_processor.rs` and `crates/recon/src/routes/linking_processor.rs`: background loop, admin status/inline processing controls, and JWT-scoped enqueue.
+- `crates/recon/src/domain/linking_processor/lanes.rs` and `lane_work.rs`: the linking lane and the `LaneWork` impl the shared lane processor runs.
+- `crates/recon/src/core/linking_processor.rs` and `crates/recon/src/routes/linking_processor.rs`: admin status/inline processing controls and JWT-scoped enqueue.
 - `crates/recon/src/core/entry.rs`, `crates/recon/src/routes/entry.rs`, and `crates/recon/src/db/entry_link.rs`: profile-scoped linked-entry lookup and counterpart responses.
 - `crates/recon/src/core/link_config.rs` and `crates/recon/src/utils/link_config.rs`: config API persistence, request validation, and API/storage conversion.
 - `crates/recon/src/utils/linking_processor.rs` and `crates/recon/src/errors/linking_processor.rs`: persisted failure conversion, failure macro, and API errors.
