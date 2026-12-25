@@ -1,10 +1,11 @@
 use actix_web::{web, HttpRequest, Responder};
 use utoipa::OpenApi;
 
-use api_models::recon_engine::{
-    ProcessorActivityResponse, ProcessorLaneKeyResponse, ProcessorLaneResponse,
-    ProcessorStatusRequest, ProcessorStatusResponse, ReconTriggerResponse,
+use api_models::{
+    lane_processor::{ProcessorStatusRequest, ProcessorStatusResponse},
+    recon_engine::{ReconLaneKeyResponse, ReconProcessorStatusRequest, ReconTriggerResponse},
 };
+use common_enums::ReconProcessorStatus;
 
 use crate::{
     core,
@@ -20,11 +21,9 @@ use super::AppState;
     components(
         schemas(
             ReconTriggerResponse,
-            ProcessorStatusResponse,
-            ProcessorActivityResponse,
-            ProcessorLaneResponse,
-            ProcessorLaneKeyResponse,
-            ProcessorStatusRequest
+            ProcessorStatusResponse<ReconProcessorStatus, ReconLaneKeyResponse>,
+            ReconLaneKeyResponse,
+            ProcessorStatusRequest<ReconProcessorStatus>
         )
     ),
     tags(
@@ -98,7 +97,7 @@ pub async fn process_duplicate_staging_entry(
     path = "/recon_engine/processor/status",
     tag = "Recon Engine",
     responses(
-        (status = 200, description = "Current processor status and lane processing settings", body = ProcessorStatusResponse),
+        (status = 200, description = "Current processor status and lane processing settings", body = ProcessorStatusResponse<ReconProcessorStatus, ReconLaneKeyResponse>),
         (status = 500, description = "Internal server error"),
     ),
     security(("ApiKey" = [])),
@@ -117,7 +116,7 @@ pub async fn get_processor_status(
     post,
     path = "/recon_engine/processor/status",
     tag = "Recon Engine",
-    request_body = ProcessorStatusRequest,
+    request_body = ProcessorStatusRequest<ReconProcessorStatus>,
     responses(
         (status = 200, description = "Processor status and lane processing settings updated"),
         (status = 400, description = "Invalid status, processing mode or lane limit"),
@@ -127,7 +126,7 @@ pub async fn get_processor_status(
 )]
 pub async fn set_processor_status(
     state: web::Data<AppState>,
-    req: web::Json<ProcessorStatusRequest>,
+    req: web::Json<ReconProcessorStatusRequest>,
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {

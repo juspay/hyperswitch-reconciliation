@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use diesel_models::StorageResult;
 use storage_impl::{recon_rule_account::ReconRuleAccountReadInterface, Store};
 
+use crate::domain::lane_processor::lane::Lane;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LaneRole {
     Source,
@@ -10,12 +12,12 @@ pub enum LaneRole {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LaneKey {
+pub struct ReconLaneKey {
     pub account_id: String,
     pub role: LaneRole,
 }
 
-impl LaneKey {
+impl ReconLaneKey {
     pub fn new(account_id: impl Into<String>, role: impl Into<LaneRole>) -> Self {
         Self {
             account_id: account_id.into(),
@@ -24,47 +26,47 @@ impl LaneKey {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Lane {
-    pub keys: BTreeSet<LaneKey>,
-}
+pub type ReconLane = Lane<ReconLaneKey>;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileLanePlan {
-    lanes: Vec<Lane>,
+    lanes: Vec<ReconLane>,
 }
 
 impl ProfileLanePlan {
-    pub fn build(rule_keys: impl IntoIterator<Item = (String, LaneKey)>) -> Self {
-        let mut keys_of_each_rule: BTreeMap<String, BTreeSet<LaneKey>> = BTreeMap::new();
+    pub fn build(rule_keys: impl IntoIterator<Item = (String, ReconLaneKey)>) -> Self {
+        let mut keys_of_each_rule: BTreeMap<String, BTreeSet<ReconLaneKey>> = BTreeMap::new();
         for (rule_id, key) in rule_keys {
             keys_of_each_rule.entry(rule_id).or_default().insert(key);
         }
 
-        let mut key_groups: Vec<BTreeSet<LaneKey>> = Vec::new();
+        let mut key_groups: Vec<BTreeSet<ReconLaneKey>> = Vec::new();
         for keys_of_rule in keys_of_each_rule.into_values() {
             key_groups = merge_rule_into_groups(key_groups, keys_of_rule);
         }
         key_groups.sort();
 
         Self {
-            lanes: key_groups.into_iter().map(|keys| Lane { keys }).collect(),
+            lanes: key_groups
+                .into_iter()
+                .map(|keys| ReconLane { keys })
+                .collect(),
         }
     }
 
-    pub fn lanes(&self) -> &[Lane] {
+    pub fn lanes(&self) -> &[ReconLane] {
         &self.lanes
     }
 
-    pub fn lane_for(&self, key: &LaneKey) -> Option<&Lane> {
+    pub fn lane_for(&self, key: &ReconLaneKey) -> Option<&ReconLane> {
         self.lanes.iter().find(|lane| lane.keys.contains(key))
     }
 }
 
 fn merge_rule_into_groups(
-    key_groups: Vec<BTreeSet<LaneKey>>,
-    keys_of_rule: BTreeSet<LaneKey>,
-) -> Vec<BTreeSet<LaneKey>> {
+    key_groups: Vec<BTreeSet<ReconLaneKey>>,
+    keys_of_rule: BTreeSet<ReconLaneKey>,
+) -> Vec<BTreeSet<ReconLaneKey>> {
     let (groups_sharing_a_key, mut untouched_groups): (Vec<_>, Vec<_>) = key_groups
         .into_iter()
         .partition(|group| !group.is_disjoint(&keys_of_rule));
@@ -86,14 +88,15 @@ pub async fn load_lane_plans(
         .list_recon_rule_accounts_by_profile_ids(profile_ids)
         .await?;
 
-    let mut rule_keys_of_each_profile: BTreeMap<String, Vec<(String, LaneKey)>> = BTreeMap::new();
+    let mut rule_keys_of_each_profile: BTreeMap<String, Vec<(String, ReconLaneKey)>> =
+        BTreeMap::new();
     for (profile_id, rule_account) in rule_accounts {
         rule_keys_of_each_profile
             .entry(profile_id)
             .or_default()
             .push((
                 rule_account.rule_id,
-                LaneKey::new(rule_account.account_id, rule_account.account_type),
+                ReconLaneKey::new(rule_account.account_id, rule_account.account_type),
             ));
     }
 
@@ -113,16 +116,16 @@ mod tests {
 
     use super::*;
 
-    fn txn(account: &str) -> LaneKey {
-        LaneKey::new(account, Transaction)
+    fn txn(account: &str) -> ReconLaneKey {
+        ReconLaneKey::new(account, Transaction)
     }
 
-    fn conf(account: &str) -> LaneKey {
-        LaneKey::new(account, Confirmation)
+    fn conf(account: &str) -> ReconLaneKey {
+        ReconLaneKey::new(account, Confirmation)
     }
 
     /// Rows for rules written as `(rule_id, source, targets)`.
-    fn rows(rules: &[(&str, &str, &[&str])]) -> Vec<(String, LaneKey)> {
+    fn rows(rules: &[(&str, &str, &[&str])]) -> Vec<(String, ReconLaneKey)> {
         rules
             .iter()
             .flat_map(|(rule_id, source, targets)| {
@@ -139,7 +142,7 @@ mod tests {
         ProfileLanePlan::build(rows(rules))
     }
 
-    fn lane_of<'plan>(plan: &'plan ProfileLanePlan, key: &LaneKey) -> &'plan Lane {
+    fn lane_of<'plan>(plan: &'plan ProfileLanePlan, key: &ReconLaneKey) -> &'plan ReconLane {
         plan.lane_for(key).expect("key has a lane")
     }
 
@@ -264,7 +267,7 @@ mod tests {
             ("r4", "E", &["F", "G"]),
         ]);
 
-        let keys: Vec<&LaneKey> = plan.lanes().iter().flat_map(|lane| &lane.keys).collect();
+        let keys: Vec<&ReconLaneKey> = plan.lanes().iter().flat_map(|lane| &lane.keys).collect();
         assert_eq!(keys.len(), keys.iter().collect::<BTreeSet<_>>().len());
         assert_eq!(keys.len(), 8);
     }

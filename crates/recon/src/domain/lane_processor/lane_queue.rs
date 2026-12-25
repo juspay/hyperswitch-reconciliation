@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, VecDeque};
 
-use crate::domain::recon_engine::lanes::Lane;
+use crate::domain::lane_processor::lane::Lane;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneTurnOutcome {
@@ -9,22 +9,33 @@ pub enum LaneTurnOutcome {
     Failed,
 }
 
-#[derive(Debug, Default)]
-pub struct LaneQueue {
-    current_lanes: BTreeSet<Lane>,
-    lanes_waiting_for_a_turn: VecDeque<Lane>,
-    lanes_taking_a_turn: Vec<Lane>,
+#[derive(Debug)]
+pub struct LaneQueue<Key> {
+    current_lanes: BTreeSet<Lane<Key>>,
+    lanes_waiting_for_a_turn: VecDeque<Lane<Key>>,
+    lanes_taking_a_turn: Vec<Lane<Key>>,
 }
 
-impl LaneQueue {
-    pub fn replace_with_discovered_lanes(&mut self, discovered_lanes: Vec<Lane>) {
+impl<Key> Default for LaneQueue<Key> {
+    fn default() -> Self {
+        Self {
+            current_lanes: BTreeSet::new(),
+            lanes_waiting_for_a_turn: VecDeque::new(),
+            lanes_taking_a_turn: Vec::new(),
+        }
+    }
+}
+
+impl<Key: Clone + Ord> LaneQueue<Key> {
+    pub fn replace_with_discovered_lanes(&mut self, discovered_lanes: Vec<Lane<Key>>) {
         self.current_lanes = discovered_lanes.into_iter().collect();
 
         self.lanes_waiting_for_a_turn
             .retain(|waiting_lane| self.current_lanes.contains(waiting_lane));
 
-        let lanes_already_waiting: BTreeSet<&Lane> = self.lanes_waiting_for_a_turn.iter().collect();
-        let lanes_to_start_waiting: Vec<Lane> = self
+        let lanes_already_waiting: BTreeSet<&Lane<Key>> =
+            self.lanes_waiting_for_a_turn.iter().collect();
+        let lanes_to_start_waiting: Vec<Lane<Key>> = self
             .current_lanes
             .iter()
             .filter(|lane| {
@@ -35,17 +46,17 @@ impl LaneQueue {
         self.lanes_waiting_for_a_turn.extend(lanes_to_start_waiting);
     }
 
-    fn overlaps_a_turn_in_progress(&self, lane: &Lane) -> bool {
+    fn overlaps_a_turn_in_progress(&self, lane: &Lane<Key>) -> bool {
         self.lanes_taking_a_turn
             .iter()
             .any(|lane_taking_a_turn| !lane_taking_a_turn.keys.is_disjoint(&lane.keys))
     }
 
-    pub fn current_lanes(&self) -> &BTreeSet<Lane> {
+    pub fn current_lanes(&self) -> &BTreeSet<Lane<Key>> {
         &self.current_lanes
     }
 
-    pub fn lanes_taking_a_turn(&self) -> &[Lane] {
+    pub fn lanes_taking_a_turn(&self) -> &[Lane<Key>] {
         &self.lanes_taking_a_turn
     }
 
@@ -53,7 +64,7 @@ impl LaneQueue {
         self.lanes_waiting_for_a_turn.len()
     }
 
-    pub fn start_next_turn(&mut self, max_active_lanes: usize) -> Option<Lane> {
+    pub fn start_next_turn(&mut self, max_active_lanes: usize) -> Option<Lane<Key>> {
         if self.lanes_taking_a_turn.len() >= max_active_lanes {
             return None;
         }
@@ -62,7 +73,7 @@ impl LaneQueue {
         Some(lane)
     }
 
-    pub fn turn_ended(&mut self, lane: Lane, outcome: LaneTurnOutcome) {
+    pub fn turn_ended(&mut self, lane: Lane<Key>, outcome: LaneTurnOutcome) {
         self.lanes_taking_a_turn
             .retain(|lane_taking_a_turn| lane_taking_a_turn != &lane);
         let lane_is_still_current = self.current_lanes.contains(&lane);
@@ -80,22 +91,18 @@ impl LaneQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::recon_engine::lanes::{LaneKey, LaneRole};
 
-    fn lane_with_keys(account_ids: &[&str]) -> Lane {
+    fn lane_with_keys(keys: &[&'static str]) -> Lane<&'static str> {
         Lane {
-            keys: account_ids
-                .iter()
-                .map(|account_id| LaneKey::new(*account_id, LaneRole::Source))
-                .collect(),
+            keys: keys.iter().copied().collect(),
         }
     }
 
-    fn lane(account_id: &str) -> Lane {
-        lane_with_keys(&[account_id])
+    fn lane(key: &'static str) -> Lane<&'static str> {
+        lane_with_keys(&[key])
     }
 
-    fn queue_with(lanes: &[Lane]) -> LaneQueue {
+    fn queue_with(lanes: &[Lane<&'static str>]) -> LaneQueue<&'static str> {
         let mut queue = LaneQueue::default();
         queue.replace_with_discovered_lanes(lanes.to_vec());
         queue
@@ -207,32 +214,32 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_lane_whose_rules_changed_is_replaced_by_its_new_shape() {
-        let lane_after_rule_change = lane_with_keys(&["A", "B"]);
+    fn a_waiting_lane_whose_shape_changed_is_replaced_by_its_new_shape() {
+        let lane_after_shape_change = lane_with_keys(&["A", "B"]);
         let mut queue = queue_with(&[lane("A"), lane("B")]);
 
-        queue.replace_with_discovered_lanes(vec![lane_after_rule_change.clone()]);
+        queue.replace_with_discovered_lanes(vec![lane_after_shape_change.clone()]);
 
-        assert_eq!(queue.start_next_turn(2), Some(lane_after_rule_change));
+        assert_eq!(queue.start_next_turn(2), Some(lane_after_shape_change));
         assert_eq!(queue.start_next_turn(2), None);
     }
 
     #[test]
-    fn a_lane_whose_rules_changed_during_its_turn_is_dropped_and_returns_in_its_new_shape() {
-        let lane_before_rule_change = lane("A");
-        let lane_after_rule_change = lane_with_keys(&["A", "B"]);
-        let mut queue = queue_with(std::slice::from_ref(&lane_before_rule_change));
+    fn a_lane_whose_shape_changed_during_its_turn_is_dropped_and_returns_in_its_new_shape() {
+        let lane_before_shape_change = lane("A");
+        let lane_after_shape_change = lane_with_keys(&["A", "B"]);
+        let mut queue = queue_with(std::slice::from_ref(&lane_before_shape_change));
         queue.start_next_turn(2);
 
-        queue.replace_with_discovered_lanes(vec![lane_after_rule_change.clone()]);
-        assert!(!queue.current_lanes().contains(&lane_before_rule_change));
+        queue.replace_with_discovered_lanes(vec![lane_after_shape_change.clone()]);
+        assert!(!queue.current_lanes().contains(&lane_before_shape_change));
         assert_eq!(queue.start_next_turn(2), None);
 
-        queue.turn_ended(lane_before_rule_change, LaneTurnOutcome::MoreInputsPending);
+        queue.turn_ended(lane_before_shape_change, LaneTurnOutcome::MoreInputsPending);
         assert_eq!(queue.start_next_turn(2), None);
 
-        queue.replace_with_discovered_lanes(vec![lane_after_rule_change.clone()]);
-        assert_eq!(queue.start_next_turn(2), Some(lane_after_rule_change));
+        queue.replace_with_discovered_lanes(vec![lane_after_shape_change.clone()]);
+        assert_eq!(queue.start_next_turn(2), Some(lane_after_shape_change));
     }
 
     #[test]

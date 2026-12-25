@@ -5,7 +5,10 @@ use actix_web::{
     web, App,
 };
 use common_enums::{FlowProcessorStatus, LinkingProcessorStatus};
-use domain::recon_engine::processor_settings::recon_processor_channels;
+use domain::{
+    lane_processor::{processor_settings::processor_channels, run_processor},
+    recon_engine::lane_work::StagingEntryLaneWork,
+};
 use external_services::{
     faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
     scheduler::SchedulerHandler,
@@ -145,7 +148,7 @@ pub async fn initialize_server(
     };
 
     let (recon_processor, recon_processor_switches, recon_processor_activity) =
-        recon_processor_channels();
+        processor_channels();
     let (linking_sx, linking_rx) = watch::channel(LinkingProcessorStatus::Stopped);
     let (flow_sx, flow_rx) = watch::channel(FlowProcessorStatus::Stopped);
 
@@ -179,8 +182,8 @@ pub async fn initialize_server(
         api_key_hash_key,
     };
 
-    tokio::spawn(core::recon_engine::recon_processor_v2(
-        state.clone(),
+    tokio::spawn(run_processor(
+        StagingEntryLaneWork::new(state.clone()),
         recon_processor_switches,
         recon_processor_activity,
     ));

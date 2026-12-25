@@ -1,27 +1,16 @@
 use api_models::recon_engine::{
-    ProcessorActivityResponse, ProcessorStatusRequest, ProcessorStatusResponse,
-    ReconTriggerResponse,
+    ReconProcessorStatusRequest, ReconProcessorStatusResponse, ReconTriggerResponse,
 };
-use common_enums::ReconProcessingMode;
 use common_types::staging_entry::status::DomainStagingEntryStatus;
-use error_stack::ResultExt;
-use recon_env::logging;
-use tokio::sync::watch;
+use common_utils::errors::ReportSwitchExt;
 
 use crate::{
-    domain::recon_engine::{
-        lane_scheduler::LaneScheduler,
-        lane_work::StagingEntryLaneWork,
-        process_staging_entry_core_v2,
-        processor_settings::{ProcessorSwitches, ReconProcessorActivity},
-    },
+    domain::recon_engine::process_staging_entry_core_v2,
     errors::{conversions::StorageErrorExt, recon_engine::ReconEngineResponse, ReconEngineError},
     routes::AppState,
     types::ApplicationResponse,
-    utils::recon_engine::{duration_from_millis, lane_to_api_response, whole_millis},
+    utils::lane_processor::{apply_processor_status_request, processor_status_response},
 };
-
-const MAX_ACTIVE_LANES: u16 = 64;
 
 pub async fn process_staging_entry(
     state: AppState,
@@ -79,136 +68,17 @@ pub async fn process_duplicate_staging_entry(
 
 pub async fn set_processor_status(
     state: AppState,
-    request: ProcessorStatusRequest,
+    request: ReconProcessorStatusRequest,
 ) -> ReconEngineResponse<()> {
-    if !state.recon_processor.processor_is_alive() {
-        return Err(ReconEngineError::InternalServerError.into());
-    }
-    if let Some(max_active_lanes) = request.max_active_lanes {
-        if max_active_lanes.get() > MAX_ACTIVE_LANES {
-            return Err(ReconEngineError::InvalidProcessorSettings {
-                reason: format!("max_active_lanes cannot be more than {MAX_ACTIVE_LANES}"),
-            }
-            .into());
-        }
-    }
-
-    state.recon_processor.update_settings(|settings| {
-        if let Some(status) = request.status {
-            settings.status = status;
-        }
-        if let Some(processing_mode) = request.processing_mode {
-            settings.processing_mode = processing_mode;
-        }
-        if let Some(max_active_lanes) = request.max_active_lanes {
-            settings.max_active_lanes = usize::from(max_active_lanes.get());
-        }
-        if let Some(idle_poll_interval) = request.idle_poll_interval_ms {
-            settings.idle_poll_interval = duration_from_millis(idle_poll_interval);
-        }
-        if let Some(discovery_interval) = request.discovery_interval_ms {
-            settings.discovery_interval = duration_from_millis(discovery_interval);
-        }
-        if let Some(min_discovery_gap) = request.min_discovery_gap_ms {
-            settings.min_discovery_gap = duration_from_millis(min_discovery_gap);
-        }
-        if let Some(lane_turn_budget) = request.lane_turn_budget_ms {
-            settings.lane_turn_budget = duration_from_millis(lane_turn_budget);
-        }
-    });
+    apply_processor_status_request(&state.recon_processor, request).switch()?;
 
     Ok(ApplicationResponse::StatusOk)
 }
 
 pub async fn get_processor_status(
     state: &AppState,
-) -> ReconEngineResponse<ProcessorStatusResponse> {
-    let settings = state.recon_processor.settings();
-    let activity = state.recon_processor.activity();
-    let max_active_lanes = u16::try_from(settings.max_active_lanes)
-        .change_context(ReconEngineError::InternalServerError)?;
-    let lanes_waiting = u64::try_from(activity.lanes_waiting)
-        .change_context(ReconEngineError::InternalServerError)?;
+) -> ReconEngineResponse<ReconProcessorStatusResponse> {
+    let processor_status = processor_status_response(&state.recon_processor).switch()?;
 
-    Ok(ApplicationResponse::json(ProcessorStatusResponse {
-        status: settings.status,
-        processing_mode: settings.processing_mode,
-        max_active_lanes,
-        idle_poll_interval_ms: whole_millis(settings.idle_poll_interval)?,
-        discovery_interval_ms: whole_millis(settings.discovery_interval)?,
-        min_discovery_gap_ms: whole_millis(settings.min_discovery_gap)?,
-        lane_turn_budget_ms: whole_millis(settings.lane_turn_budget)?,
-        activity: ProcessorActivityResponse {
-            lanes_being_worked: activity
-                .lanes_being_worked
-                .into_iter()
-                .map(lane_to_api_response)
-                .collect(),
-            lanes_waiting,
-            last_discovery_at: activity.last_discovery_at,
-        },
-    }))
-}
-
-pub async fn recon_processor_v2(
-    state: AppState,
-    mut switches: ProcessorSwitches,
-    activity: watch::Sender<ReconProcessorActivity>,
-) {
-    logging::info!("Recon processor task started");
-
-    loop {
-        if !switches.is_running() {
-            logging::info!("Recon processor is stopped, waiting for status change...");
-            if switches.wait_for_settings_change().await.is_err() {
-                logging::error!("Recon processor channel closed, exiting");
-                break;
-            }
-            continue;
-        }
-
-        match switches.current().processing_mode {
-            ReconProcessingMode::Global => {
-                process_oldest_pending_staging_entry(&state, &mut switches).await;
-            }
-            ReconProcessingMode::Lanes => {
-                logging::info!("Recon processor is running in lanes mode");
-                LaneScheduler::new(
-                    StagingEntryLaneWork::new(state.clone()),
-                    switches.clone(),
-                    activity.clone(),
-                )
-                .run_while_lanes_are_enabled()
-                .await;
-            }
-        }
-    }
-
-    logging::info!("Recon processor task exiting");
-}
-
-async fn pause_until_settings_change(switches: &mut ProcessorSwitches) {
-    let idle_poll_interval = switches.current().idle_poll_interval;
-
-    tokio::select! {
-        () = tokio::time::sleep(idle_poll_interval) => {}
-        Ok(()) = switches.wait_for_settings_change() => {}
-    }
-}
-
-async fn process_oldest_pending_staging_entry(state: &AppState, switches: &mut ProcessorSwitches) {
-    match state.store.find_oldest_pending().await {
-        Ok(Some(staging_entry)) => {
-            if let Err(error) =
-                Box::pin(process_staging_entry_core_v2(state, staging_entry, true)).await
-            {
-                logging::error!("Failed to process the oldest pending staging entry: {error:?}");
-            }
-        }
-        Ok(None) => pause_until_settings_change(switches).await,
-        Err(error) => {
-            logging::error!("Failed to find the oldest pending staging entry: {error:?}");
-            pause_until_settings_change(switches).await;
-        }
-    }
+    Ok(ApplicationResponse::json(processor_status))
 }
