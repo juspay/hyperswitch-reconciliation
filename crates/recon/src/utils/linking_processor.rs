@@ -1,6 +1,37 @@
+use api_models::linking_processor::LinkingLaneResponse;
+use common_enums::LinkingProcessorStatus;
 use common_types::entry_linking::{LinkingProcessingErrorType, LinkingProcessingErrorTypeV1};
 
-use crate::domain::linking_processor::LinkingProcessingError;
+use crate::domain::{
+    lane_processor::processor_settings::ProcessorStatus,
+    linking_processor::{lanes::LinkingLane, LinkingProcessingError},
+};
+
+impl From<LinkingProcessorStatus> for ProcessorStatus {
+    fn from(status: LinkingProcessorStatus) -> Self {
+        match status {
+            LinkingProcessorStatus::Running => Self::Running,
+            LinkingProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<ProcessorStatus> for LinkingProcessorStatus {
+    fn from(status: ProcessorStatus) -> Self {
+        match status {
+            ProcessorStatus::Running => Self::Running,
+            ProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<LinkingLane> for LinkingLaneResponse {
+    fn from(lane: LinkingLane) -> Self {
+        Self {
+            account_id: lane.account_id,
+        }
+    }
+}
 
 impl From<LinkingProcessingError> for LinkingProcessingErrorType {
     fn from(error: LinkingProcessingError) -> Self {
