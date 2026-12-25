@@ -51,7 +51,7 @@ impl Env {
 /// Name of current environment. One of "development", "sandbox" or "production".
 pub fn which() -> Env {
     let default_env = Env::Development;
-    std::env::var(vars::RUN_ENV).map_or_else(|_| default_env, |v| v.parse().unwrap_or(default_env))
+    std::env::var(vars::RUN_ENV).map_or(default_env, |v| v.parse().unwrap_or(default_env))
 }
 
 /// Path to the root directory of the cargo workspace.
