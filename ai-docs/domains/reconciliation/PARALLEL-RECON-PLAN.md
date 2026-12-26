@@ -160,7 +160,7 @@ Known limitation of the evidence: the HTTP test harness cannot inject a database
 
 Computes the partitioning only. It does not read staging entries, schedule, or execute anything. The Stage 4 lane work is its only caller.
 
-- `crates/recon/src/domain/recon_engine/lanes.rs`: `LaneRole` (`Source` or `Target`, converted from a staging entry's processing mode and from a mapping row's account type), `LaneKey` (account ID plus role), `Lane` (its set of keys, nothing else), `ProfileLanePlan::build` (each rule's keys are merged with every existing group they share a key with; lanes are ordered by smallest key so the plan is deterministic), `lane_for(&LaneKey) -> Option<&Lane>`, and `load_lane_plans(store, profile_ids)`.
+- `crates/recon/src/domain/recon_engine/lanes.rs`: `LaneRole` (`Source` or `Target`, converted from a staging entry's processing mode and from a mapping row's account type), `ReconLaneKey` (account ID plus role), `ReconLane` (its set of keys, nothing else; it implements the shared `Lane` trait, and two lanes overlap when they share a key), `ProfileLanePlan::build` (each rule's keys are merged with every existing group they share a key with; lanes are ordered by smallest key so the plan is deterministic), `lane_for(&ReconLaneKey) -> Option<&ReconLane>`, and `load_lane_plans(store, profile_ids)`.
 - New read query `ReconRuleAccount::list_by_profile_ids` (the mapping rows joined to their rules, for a set of profiles), exposed as `list_recon_rule_accounts_by_profile_ids`. `load_lane_plans` builds the plans of all profiles with pending work from this one query.
 
 Simplifications agreed during review: lanes do not carry rule IDs, no strategy parsing, no validation step or error type, and therefore no sequential fallback for an invalid plan in Stage 4. The only failure when loading a plan is a database error.
@@ -176,7 +176,7 @@ The design below replaced the earlier proposal (bounded discovery pages, cached 
 
 ### Runtime settings
 
-One in-memory settings value (`recon_engine::processor_settings`), reset to its defaults on restart. Read and changed through the existing `GET`/`POST /recon_engine/processor/status`; the request changes only the fields it carries.
+One in-memory settings value (`lane_processor::processor_settings`), reset to its defaults on restart. Read and changed through the existing `GET`/`POST /recon_engine/processor/status`; the request changes only the fields it carries.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -206,11 +206,13 @@ Both indexes are built `CONCURRENTLY` in their own non-transactional migrations.
 
 ### Scheduler
 
-Three small modules, with no abstraction that exists only for tests:
+The lane machinery lives in `crates/recon/src/domain/lane_processor`, generic over the lane type, so that other processors can run on the same algorithm instead of copying it. No abstraction exists only for tests:
 
-- `recon_engine::lane_queue`: `LaneQueue`, a plain struct holding the lanes of the latest discovery (the current lanes), which lanes wait for a turn and which are taking one. It decides which lane starts next within the limit and where a lane goes when its turn ends.
-- `recon_engine::lane_work`: `StagingEntryLaneWork`, which finds lanes with pending entries (the pending account and mode pairs, mapped through each profile's lane plan; a key no rule covers is a lane of its own, so such inputs still reach the no-rule manual-review outcome) and processes a lane's oldest pending entry through the unchanged `process_staging_entry_core_v2`. A lane's keys are looked up at most five at a time, each on its own pool connection.
-- `recon_engine::lane_scheduler`: the loop. Discover if due, start turns for waiting lanes, wait for a turn to end, a setting to change, or the minimum discovery gap.
+- `lane_processor::lane_queue`: `LaneQueue`, a plain struct holding the lanes of the latest discovery (the current lanes), which lanes wait for a turn and which are taking one. It decides which lane starts next within the limit and where a lane goes when its turn ends.
+- `lane_processor::lane_work`: the `LaneWork` trait, which is all a processor supplies: the lanes with pending inputs, the oldest pending input of a lane, the oldest pending input overall (for `global` mode), how to process one input, and the input's ID for log lines.
+- `lane_processor::lane_scheduler`: the loop. Discover if due, start turns for waiting lanes, wait for a turn to end, a setting to change, or the minimum discovery gap.
+- `lane_processor::run_processor`: the processor task. It waits while stopped, takes the oldest pending input in `global` mode and runs the scheduler in `lanes` mode.
+- `recon_engine::lane_work`: `StagingEntryLaneWork`, recon's `LaneWork`. It finds lanes with pending entries (the pending account and mode pairs, mapped through each profile's lane plan; a key no rule covers is a lane of its own, so such inputs still reach the no-rule manual-review outcome) and processes an entry through the unchanged `process_staging_entry_core_v2`. A lane's keys are looked up at most five at a time, each on its own pool connection.
 
 A turn is one lane processing its own inputs one after another until nothing is pending or its budget is used up, after which it goes to the back of the queue. A lane therefore never has two inputs in flight. A turn that fails (lookup or processing error, or a panic) ends, and the lane is found again by the next discovery, which spaces out retries. Discovery never pauses lanes that are being worked.
 
@@ -220,7 +222,7 @@ Rules can be created or updated at any time, which can change the shape of lanes
 
 - **The waiting list follows the latest discovery.** Waiting lanes that are still current keep their place, the others are removed, and newly discovered lanes join at the back. A discovered lane sharing a key with a turn in progress is left out until that turn has ended.
 - **A turn in progress is never redefined or interrupted mid-input.** Between inputs it checks whether its lane is still current and ends if not. Such a lane is dropped instead of requeued, and the next discovery brings its new shape.
-- **Rule create and update signal the scheduler.** They call `note_rule_change` on the processor handle, which wakes the scheduler and makes discovery due (subject to the minimum discovery gap), so the change is not noticed only at the next interval. The signal is kept apart from the admin settings and does not wake a stopped processor. It only reaches a processor in the same process; without it a change is still noticed at the next discovery interval. A change that touches no known lane costs one extra discovery and disturbs nothing.
+- **Rule create and update signal the scheduler.** They call `note_lane_shape_change` on the processor handle, which wakes the scheduler and makes discovery due (subject to the minimum discovery gap), so the change is not noticed only at the next interval. The signal is kept apart from the admin settings and does not wake a stopped processor. It only reaches a processor in the same process; without it a change is still noticed at the next discovery interval. A change that touches no known lane costs one extra discovery and disturbs nothing.
 
 What remains: lanes that are being worked keep their shape until the next discovery. After a rule change that discovery runs at once if the previous one was at least the minimum discovery gap ago, and otherwise up to one gap later. Until then, with more than one active lane, two lanes that a new rule has just joined can both keep processing inputs at the same time. Each input is still processed under the rules it reads when it starts, as in global mode. Closing it would require rule writes to wait for the processor.
 

@@ -7,6 +7,7 @@ pub mod entry_link;
 pub mod exception_management;
 pub mod flow_config;
 pub mod ingestion;
+pub mod lane_processor;
 pub mod link_config;
 pub mod metadata_schema;
 #[macro_use]

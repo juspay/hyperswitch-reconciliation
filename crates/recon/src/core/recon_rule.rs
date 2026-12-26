@@ -140,7 +140,7 @@ pub async fn update_recon_rule(
         updated_rule
     };
 
-    state.recon_processor.note_rule_change();
+    state.recon_processor.note_lane_shape_change();
 
     Ok(ApplicationResponse::json(updated_rule.to_api_response_v2()))
 }
@@ -193,7 +193,7 @@ pub async fn create_recon_rule_v2(
         .await
         .change_context(ReconRuleError::InternalServerError)?;
 
-    state.recon_processor.note_rule_change();
+    state.recon_processor.note_lane_shape_change();
 
     Ok(ApplicationResponse::json_created(
         created_rule.to_api_response_v2(),

@@ -4,6 +4,7 @@ pub mod exception_management;
 pub mod flow_processor;
 pub mod health;
 pub mod ingestion;
+pub mod lane_processor;
 pub mod linking_processor;
 pub mod metadata_schema;
 pub mod parsing_engine;

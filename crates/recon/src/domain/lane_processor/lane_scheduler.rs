@@ -9,32 +9,31 @@ use tokio::{
     time::Instant,
 };
 
-use crate::domain::recon_engine::{
+use crate::domain::lane_processor::{
     lane_queue::{LaneQueue, LaneTurnOutcome},
-    lane_work::{InputOutcome, StagingEntryLaneWork},
-    lanes::Lane,
-    processor_settings::{ProcessorSwitches, ReconProcessorActivity},
+    lane_work::{process_pending_input, LaneWork, LaneWorkResult},
+    processor_settings::{ProcessorActivity, ProcessorSwitches},
 };
 
-pub struct LaneScheduler {
-    work: StagingEntryLaneWork,
+pub struct LaneScheduler<Work: LaneWork> {
+    work: Work,
     switches: ProcessorSwitches,
-    activity: watch::Sender<ReconProcessorActivity>,
-    queue: LaneQueue,
-    current_lanes: watch::Sender<BTreeSet<Lane>>,
+    activity: watch::Sender<ProcessorActivity<Work::ProcessorLane>>,
+    queue: LaneQueue<Work::ProcessorLane>,
+    current_lanes: watch::Sender<BTreeSet<Work::ProcessorLane>>,
     turns: JoinSet<LaneTurnOutcome>,
-    lane_of_each_turn: HashMap<task::Id, Lane>,
+    lane_of_each_turn: HashMap<task::Id, Work::ProcessorLane>,
     last_discovery_at: Option<Instant>,
     last_discovery_time: Option<PrimitiveDateTime>,
-    rule_change_count_at_last_discovery: u64,
+    lane_shape_change_count_at_last_discovery: u64,
     switches_closed: bool,
 }
 
-impl LaneScheduler {
+impl<Work: LaneWork> LaneScheduler<Work> {
     pub fn new(
-        work: StagingEntryLaneWork,
+        work: Work,
         switches: ProcessorSwitches,
-        activity: watch::Sender<ReconProcessorActivity>,
+        activity: watch::Sender<ProcessorActivity<Work::ProcessorLane>>,
     ) -> Self {
         Self {
             work,
@@ -46,7 +45,7 @@ impl LaneScheduler {
             lane_of_each_turn: HashMap::new(),
             last_discovery_at: None,
             last_discovery_time: None,
-            rule_change_count_at_last_discovery: 0,
+            lane_shape_change_count_at_last_discovery: 0,
             switches_closed: false,
         }
     }
@@ -60,12 +59,11 @@ impl LaneScheduler {
             self.wait_until_something_changes().await;
         }
         self.let_started_turns_finish().await;
-        self.activity
-            .send_replace(ReconProcessorActivity::default());
+        self.activity.send_replace(ProcessorActivity::default());
     }
 
     fn publish_activity(&self) {
-        self.activity.send_replace(ReconProcessorActivity {
+        self.activity.send_replace(ProcessorActivity {
             lanes_being_worked: self.queue.lanes_taking_a_turn().to_vec(),
             lanes_waiting: self.queue.waiting_count(),
             last_discovery_at: self.last_discovery_time,
@@ -78,15 +76,23 @@ impl LaneScheduler {
         }
         self.last_discovery_at = Some(Instant::now());
         self.last_discovery_time = Some(date_time::now());
-        self.rule_change_count_at_last_discovery = self.switches.rule_change_count();
+        self.lane_shape_change_count_at_last_discovery = self.switches.lane_shape_change_count();
+
+        let processor_type = Work::PROCESSOR_TYPE;
 
         match self.work.lanes_with_pending_inputs().await {
             Ok(discovered_lanes) => {
+                let discovered_lane_count = discovered_lanes.len();
+                logging::info!(
+                    "{processor_type} lane discovery found {discovered_lane_count} lanes with pending inputs"
+                );
                 self.queue.replace_with_discovered_lanes(discovered_lanes);
                 self.current_lanes
                     .send_replace(self.queue.current_lanes().clone());
             }
-            Err(error) => logging::error!("Lane discovery failed: {:?}", error),
+            Err(error) => {
+                logging::error!("{processor_type} lane discovery failed: {error:?}");
+            }
         }
     }
 
@@ -97,9 +103,9 @@ impl LaneScheduler {
         let since_last_discovery = last_discovery_at.elapsed();
         let settings = self.switches.current();
 
-        let rules_changed_since_last_discovery =
-            self.switches.rule_change_count() != self.rule_change_count_at_last_discovery;
-        let discovery_is_wanted_early = rules_changed_since_last_discovery
+        let lane_shapes_changed_since_last_discovery = self.switches.lane_shape_change_count()
+            != self.lane_shape_change_count_at_last_discovery;
+        let discovery_is_wanted_early = lane_shapes_changed_since_last_discovery
             || self
                 .queue
                 .has_a_free_slot_and_nothing_waiting(settings.max_active_lanes);
@@ -130,7 +136,7 @@ impl LaneScheduler {
             Some(finished_turn) = self.turns.join_next_with_id() => {
                 self.record_finished_turn(finished_turn);
             }
-            changed = self.switches.wait_for_settings_or_rule_change() => {
+            changed = self.switches.wait_for_settings_or_lane_shape_change() => {
                 self.switches_closed = changed.is_err();
             }
             () = tokio::time::sleep(min_discovery_gap) => {}
@@ -156,7 +162,10 @@ impl LaneScheduler {
         let (turn_task_id, outcome) = match finished_turn {
             Ok(finished) => finished,
             Err(turn_failure) => {
-                logging::error!("A lane turn stopped unexpectedly: {:?}", turn_failure);
+                let processor_type = Work::PROCESSOR_TYPE;
+                logging::error!(
+                    "{processor_type} lane turn stopped unexpectedly: {turn_failure:?}"
+                );
                 (turn_failure.id(), LaneTurnOutcome::Failed)
             }
         };
@@ -166,11 +175,17 @@ impl LaneScheduler {
     }
 }
 
-async fn take_a_turn(
-    work: StagingEntryLaneWork,
-    lane: Lane,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InputOutcome {
+    Processed,
+    NothingPending,
+}
+
+async fn take_a_turn<Work: LaneWork>(
+    work: Work,
+    lane: Work::ProcessorLane,
     switches: ProcessorSwitches,
-    current_lanes: watch::Receiver<BTreeSet<Lane>>,
+    current_lanes: watch::Receiver<BTreeSet<Work::ProcessorLane>>,
 ) -> LaneTurnOutcome {
     let turn_started_at = Instant::now();
     let turn_budget = switches.current().lane_turn_budget;
@@ -181,15 +196,29 @@ async fn take_a_turn(
     };
 
     while turn_may_continue() {
-        match work.process_oldest_pending_input(&lane).await {
+        match process_oldest_pending_input_of_lane(&work, &lane).await {
             Ok(InputOutcome::Processed) => {}
             Ok(InputOutcome::NothingPending) => return LaneTurnOutcome::NothingLeftPending,
             Err(error) => {
-                logging::error!("Lane turn ended early for {:?}: {:?}", lane, error);
+                let processor_type = Work::PROCESSOR_TYPE;
+                logging::error!("{processor_type} lane turn ended early for {lane:?}: {error:?}");
                 return LaneTurnOutcome::Failed;
             }
         }
     }
 
     LaneTurnOutcome::MoreInputsPending
+}
+
+async fn process_oldest_pending_input_of_lane<Work: LaneWork>(
+    work: &Work,
+    lane: &Work::ProcessorLane,
+) -> LaneWorkResult<InputOutcome> {
+    let Some(pending_input) = work.find_oldest_pending_input_of_lane(lane).await? else {
+        return Ok(InputOutcome::NothingPending);
+    };
+
+    process_pending_input(work, pending_input).await?;
+
+    Ok(InputOutcome::Processed)
 }
