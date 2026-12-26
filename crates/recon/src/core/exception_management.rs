@@ -222,6 +222,7 @@ pub async fn force_reconcile_transaction(
         .await
         .change_context(TransactionError::InternalServerError)?;
 
+    let user_id = auth.user_id();
     let reconciled_transaction = conn
         .transaction(|txn| async move {
             let mut balances = AccountBalanceAccumulator::new();
@@ -293,7 +294,7 @@ pub async fn force_reconcile_transaction(
             };
 
             let force_reconciled_transaction_new =
-                TransactionNew::new_versioned(transaction, update, auth.user_id);
+                TransactionNew::new_versioned(transaction, update, user_id);
 
             // Step 4: Insert the force reconciled transaction
             let db_transaction = force_reconciled_transaction_new
@@ -642,7 +643,7 @@ pub async fn manual_transaction_reconciliation(
                     StagingEntryVersionUpdate::ProcessedUpdate {
                         data: StagingEntryData::V2(StagingEntryDataV2::Processed),
                     },
-                    auth_context.user_id.clone(),
+                    auth_context.user_id(),
                 );
 
                 // Create search duplicate
@@ -835,6 +836,7 @@ pub async fn manual_transaction_reconciliation(
         .await
         .change_context(TransactionError::InternalServerError)?;
 
+    let user_id = auth_context.user_id();
     let final_transaction = conn
         .transaction(|txn| async move {
             let mut balances = AccountBalanceAccumulator::new();
@@ -909,7 +911,7 @@ pub async fn manual_transaction_reconciliation(
                     new_entries: inserted_entries,
                     data: transaction_data,
                 },
-                auth_context.user_id,
+                user_id,
             )
             .insert(&txn)
             .await
@@ -1115,7 +1117,7 @@ pub async fn manual_transaction_reconciliation_v2(
         .await
         .change_context(TransactionError::InternalServerError)?;
 
-    let user_id = auth_context.user_id.clone();
+    let user_id = auth_context.user_id();
 
     let transaction = conn
         .transaction(|txn| async move {

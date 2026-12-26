@@ -98,7 +98,7 @@ pub async fn execute_staging_entry_bulk_operation(
                 &state,
                 unique_staging_entries,
                 reason,
-                auth_context.user_id,
+                auth_context.user_id(),
             )
             .await
         }
@@ -174,7 +174,7 @@ pub async fn execute_transaction_bulk_operation(
 
     results.extend(match request.action {
         TransactionBulkAction::Void { reason } => {
-            bulk_transaction_void_core(&state, unique_transactions, reason, auth_context.user_id)
+            bulk_transaction_void_core(&state, unique_transactions, reason, auth_context.user_id())
                 .await
         }
         TransactionBulkAction::ManualPost { reason } => {
@@ -182,7 +182,7 @@ pub async fn execute_transaction_bulk_operation(
                 &state,
                 unique_transactions,
                 reason,
-                auth_context.user_id,
+                auth_context.user_id(),
             )
             .await
         }

@@ -1,14 +1,14 @@
 # Critical User Paths - Read This First
 
 ## Authentication & Authorization Flow
-<!-- AI-UPDATED: 2026-03-12 - user_id required in JWT claims, token generation removed -->
+<!-- AI-UPDATED: 2026-12-22 - Auth replaces JwtAuth/JwtOrApiKey -->
 - **Gotcha**: JWT tokens encode merchant_id, profile_id, AND user_id
 - **Gotcha**: Path parameters MUST match JWT claims or request fails
-- **Gotcha**: Use JwtAuth::with_merchant() for merchant-scoped endpoints
+- **Gotcha**: One validator, `Auth`, for every merchant-scoped route. A route cannot compile without `.check(Permission::..)` first. A path id is only checked if the route adds `.check(ResourceId::Profile(id))` / `.check(ResourceId::Merchant(id))`
 - **Gotcha**: Bootstrap endpoint creates merchant + profile only (no token returned)
 - **Critical**: JWT claims MUST include non-empty `user_id` - validation fails otherwise
 - **Critical**: AdminApiAuth uses `Authorization: admin-api-key=<secret>`, NOT `Bearer`; API keys use `Authorization: api-key=<key>` + `x-profile-id`
-- **Critical**: `JwtOrApiKey` is enabled on `POST /transactions/v2/list` (read) and `POST /staging_entries/v2` (the only write). Keys have no permission check and no user: the auth layer sets `AuthContext.user_id = None` for them, and core passes `user_id` straight through as `modified_by` without branching on how the request authenticated
+- **Critical**: `Auth::new([AuthType::Dashboard, AuthType::ApiKey])` is enabled on `POST /transactions/v2/list` (read) and `POST /staging_entries/v2` (the only write). Keys have no permission check and no user: `AuthContext::user_id()` is `None` for them (`Principal::ApiKey`), and core passes it straight through as `modified_by` without branching on how the request authenticated
 - **Critical**: Admin endpoints bypass JWT validation entirely - different auth flow
 - **Critical**: Service-to-service routes (transformation trigger) use `InternalApiKeyAuth` with the `x-internal-api-key` header and `auth.internal_api_key`, a different key from `admin_api_key`. Never use `NoAuth` for them
 - **Critical**: Admin API key required for merchant creation and bootstrap

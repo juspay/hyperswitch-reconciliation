@@ -1,311 +1,96 @@
 # Pattern: Add Authentication
 
-## When to Use
-- Protecting API endpoints that require authentication
-- Validating JWT tokens in requests
-- Ensuring merchant/profile ID matches the authenticated user
-- Implementing different levels of access control
-- Extracting authentication context for business logic
-<!-- AI-UPDATED: 2025-01-07 - Admin API key authentication -->
-- Protecting administrative endpoints with API key authentication
-- Bypassing JWT validation for system-level operations
+<!-- AI-UPDATED: 2026-12-22 - Auth replaces JwtAuth/JwtOrApiKey; AuthContext carries a Principal -->
 
-## Quick Example
+## Credentials
+One credential per request, in the `Authorization` header:
 
-### JWT Authentication
+- `Authorization: Bearer <jwt>` — Hyperswitch dashboard user
+- `Authorization: api-key=<key>` plus a mandatory `x-profile-id` — merchant API key
+- `Authorization: admin-api-key=<secret>` — admin key
+
+Only exception: `x-internal-api-key` for service-to-service calls.
+
+## Validators
+Merchant-scoped routes use one validator, `Auth`. It always returns
+`AuthContext { merchant_id, profile_id, principal }`: what the credential proved, not what the
+route needs. Don't add per-route context types or a second validator; a merchant-level route
+ignores `profile_id`.
+
+`Auth::new([..])` lists the auth types the route accepts. The first `.check(..)` must be the
+route's `Permission`; after it, `.check(..)` takes the path ids to match.
+
+**A permission is mandatory, by type.** `Auth::new` returns `Auth<NeedsPermission>`, which is not
+an `AuthValidator`; only `.check(Permission)` turns it into a usable `Auth`. A route without a
+permission, or with `.check(ResourceId::..)` first, does not compile. There is deliberately no
+permission-less form: add one to the `NeedsPermission` state only when a route really needs it.
+
+An empty list is not rejected at compile time. `Auth::new([])` accepts no auth type, so the route
+answers 401 to everyone.
+
 ```rust
-use crate::services::auth::{JwtAuth, AuthValidator};
+Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead)
 
-pub async fn protected_endpoint(
-    state: web::Data<AppState>,
-    path: web::Path<String>, // merchant_id from path
-    req: HttpRequest,
-) -> impl Responder {
-    let merchant_id = path.into_inner();
-    let auth = JwtAuth::with_merchant(merchant_id.clone());
-    
-    // Validate and get context
-    let auth_context = auth
-        .validate(&req, state.as_ref().clone())
-        .await
-        .map_err(|_| HttpResponse::Unauthorized().finish())?;
-    
-    // Use auth_context.merchant_id and auth_context.profile_id
-    // ... handler logic
-}
+// path id must match the credential
+Auth::new([AuthType::Dashboard])
+    .check(Permission::ProfileAccountRead)
+    .check(ResourceId::Profile(path_profile_id))
+
+// dashboard JWT or merchant API key
+Auth::new([AuthType::Dashboard, AuthType::ApiKey])
+    .check(Permission::ProfileReconTransactionRead)
+
+// No context
+AdminApiAuth        // admin key
+InternalApiKeyAuth  // x-internal-api-key
+NoAuth
 ```
 
-### Admin API Key Authentication
-<!-- AI-UPDATED: 2025-01-07 - Admin API key pattern -->
+Route usage:
 ```rust
-use crate::services::auth::{AdminApiAuth, AuthValidator};
-
-pub async fn admin_endpoint(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    body: web::Json<AdminRequest>,
-) -> impl Responder {
-    let auth = AdminApiAuth;
-    
-    // Validate admin API key from `Authorization: admin-api-key=<secret>`
-    auth.validate(&req, state.as_ref().clone())
-        .await
-        .map_err(|_| HttpResponse::Unauthorized().finish())?;
-    
-    // No auth context returned - admin operations don't need merchant/profile scope
-    // ... admin logic
-}
+api::server_wrap(
+    Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
+    &http_req,
+    state,
+    |state, auth| async move { core::transaction::list_transactions(&state, auth, query).await },
+)
+.await
 ```
 
-### API Key Authentication
-- **Header:** `Authorization: api-key=<key>` plus a mandatory `x-profile-id`. Exactly one credential per request.
-- `JwtOrApiKey::new(permission)` checks `permission` only for JWT callers. API keys are not checked against any permission. Enabled today: `POST /transactions/v2/list` and `POST /staging_entries/v2`. All key validation (expiry, profile, merchant) happens in the auth layer.
-- `auth_context.user_id` is `Some` for a JWT and `None` for a key. Pass it as-is for `modified_by`; core never branches on how the request authenticated.
-- Admin key: `Authorization: admin-api-key=<secret>`. See `domains/api-keys/AGENT-NOTES.md`.
+- The scheme in the header picks the auth type; there is no fallback. A type the route doesn't
+  list → 401. Keep the list in step with the route's OpenAPI `security(...)`.
+- `.check(Permission)`: the JWT's user must hold it, checked via Hyperswitch
+  `authorize_user_token`. **Not applied to API keys** — a key is not checked against any
+  permission, even though the route has to name one. API keys are enabled today on `POST /transactions/v2/list` and
+  `POST /staging_entries/v2`.
+- `.check(ResourceId::Profile(id) | ResourceId::Merchant(id))`: the path id must equal
+  the authenticated one, else 401. Applies to both credentials.
 
-## Full Implementation
-```rust
-// Import authentication components
-use crate::services::auth::{JwtAuth, AuthValidator};
-use common_utils::auth::AuthContext;
-use actix_web::{web, HttpRequest, HttpResponse, Responder};
+## Adding an auth type
+Only for credentials that prove a merchant and profile (anything else is its own validator, like
+`AdminApiAuth`). Add an `AuthType` variant, a `Credential` variant with its header scheme, and a
+`Principal` variant. `Auth::validate` matches on `Credential` without `_`, so the compiler stops
+there until the new type's authentication is written. Decide explicitly whether
+the route's permission applies to it. No route accepts the new type until it lists it.
 
-// 1. Basic authentication - any valid JWT
-pub async fn list_all_resources(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-) -> impl Responder {
-    // Any authenticated user can access
-    let auth = JwtAuth::basic();
-    
-    let auth_context = auth
-        .validate(&req, state.as_ref().clone())
-        .await
-        .map_err(|_| HttpResponse::Unauthorized().finish())?;
-    
-    // auth_context contains merchant_id and profile_id from JWT
-    core::resource::list_for_profile(
-        state.as_ref(),
-        &auth_context.profile_id,
-    )
-    .await
-    .server_wrap("list_resources")
-    .await
-}
+## How a JWT is authenticated
+Recon decodes the JWT with the shared `auth.jwt_secret` and reads `user_id`, `merchant_id` and
+`profile_id` from its claims (`user_id` must be non-empty). In order: path ids are
+compared, the merchant and profile are looked up locally and must belong together, then the
+route's permission is sent to Hyperswitch (`POST /user/internal/authorize`). Every JWT request
+makes that one call.
 
-// 2. Merchant-level authentication
-pub async fn get_merchant_details(
-    state: web::Data<AppState>,
-    path: web::Path<String>,
-    req: HttpRequest,
-) -> impl Responder {
-    let merchant_id = path.into_inner();
-    
-    // JWT must be for this specific merchant
-    let auth = JwtAuth::with_merchant(merchant_id.clone());
-    
-    let auth_context = auth
-        .validate(&req, state.as_ref().clone())
-        .await
-        .map_err(|_| HttpResponse::Unauthorized().finish())?;
-    
-    core::merchant::get_merchant(
-        state.as_ref(),
-        &merchant_id,
-    )
-    .await
-    .server_wrap("get_merchant")
-    .await
-}
+Tests mint their own JWTs with the test `jwt_secret` (`tests/common.rs`); `mock_user_client`
+grants every permission.
 
-// 3. Profile-level authentication
-pub async fn get_profile_accounts(
-    state: web::Data<AppState>,
-    path: web::Path<String>,
-    req: HttpRequest,
-) -> impl Responder {
-    let profile_id = path.into_inner();
-    
-    // JWT must be for this specific profile
-    let auth = JwtAuth::with_profile(profile_id.clone());
-    
-    let auth_context = auth
-        .validate(&req, state.as_ref().clone())
-        .await
-        .map_err(|_| HttpResponse::Unauthorized().finish())?;
-    
-    core::account::list_accounts_for_profile(
-        state.as_ref(),
-        &profile_id,
-    )
-    .await
-    .server_wrap("list_accounts")
-    .await
-}
+## Principal
+`auth.principal` is `Principal::User { user_id }` for a JWT and `Principal::ApiKey` for a key.
+For `modified_by` / `created_by` use `auth.user_id()` (`Option<String>`, `None` for a key) and pass
+it as-is; core never branches on how the request authenticated. Those columns are resolved back to
+Hyperswitch users, so never write a non-user id there.
 
-// 4. Both merchant and profile validation
-pub async fn create_transaction(
-    state: web::Data<AppState>,
-    path: web::Path<(String, String)>, // (merchant_id, profile_id)
-    req: HttpRequest,
-    body: web::Json<TransactionRequest>,
-) -> impl Responder {
-    let (merchant_id, profile_id) = path.into_inner();
-    
-    // JWT must match both merchant AND profile
-    let auth = JwtAuth::with_merchant_and_profile(
-        merchant_id.clone(),
-        profile_id.clone(),
-    );
-    
-    let auth_context = auth
-        .validate(&req, state.as_ref().clone())
-        .await
-        .map_err(|_| HttpResponse::Unauthorized().finish())?;
-    
-    core::transaction::create(
-        state.as_ref(),
-        body.into_inner(),
-        &auth_context,
-    )
-    .await
-    .server_wrap("create_transaction")
-    .await
-}
-
-// 5. OpenAPI documentation with authentication
-#[utoipa::path(
-    get,
-    path = "/merchant_accounts/{merchant_id}/profiles",
-    tag = "Business Profiles",
-    params(
-        ("merchant_id" = String, Path, description = "Merchant ID")
-    ),
-    security(("Bearer" = [])),
-    responses(
-        (status = 200, description = "List of profiles", body = Vec<ProfileResponse>),
-        (status = 401, description = "Unauthorized - invalid or missing JWT token"),
-        (status = 403, description = "Forbidden - JWT doesn't match merchant_id"),
-    ),
-)]
-pub async fn list_merchant_profiles(
-    state: web::Data<AppState>,
-    path: web::Path<String>,
-    req: HttpRequest,
-) -> impl Responder {
-    let merchant_id = path.into_inner();
-    let auth = JwtAuth::with_merchant(merchant_id.clone());
-    
-    let auth_context = auth
-        .validate(&req, state.as_ref().clone())
-        .await
-        .map_err(|_| HttpResponse::Unauthorized().finish())?;
-    
-    // Business logic using auth_context
-    core::profile::list_for_merchant(
-        state.as_ref(),
-        &merchant_id,
-    )
-    .await
-    .server_wrap("list_profiles")
-    .await
-}
-
-// 6. Error handling for auth failures
-pub async fn protected_with_error_details(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-) -> impl Responder {
-    let auth = JwtAuth::basic();
-    
-    match auth.validate(&req, state.as_ref().clone()).await {
-        Ok(auth_context) => {
-            // Proceed with authenticated request
-            core::some_operation(state.as_ref(), &auth_context)
-                .await
-                .server_wrap("operation")
-                .await
-        }
-        Err(e) => {
-            // Log the specific error
-            tracing::warn!("Authentication failed: {:?}", e);
-            
-            // Return appropriate error response
-            match e.current_context() {
-                AuthError::MissingToken => {
-                    HttpResponse::Unauthorized()
-                        .json(ErrorResponse {
-                            error: "missing_token".to_string(),
-                            message: "Authorization header required".to_string(),
-                        })
-                }
-                AuthError::InvalidToken => {
-                    HttpResponse::Unauthorized()
-                        .json(ErrorResponse {
-                            error: "invalid_token".to_string(),
-                            message: "JWT token is invalid or expired".to_string(),
-                        })
-                }
-                AuthError::MerchantMismatch => {
-                    HttpResponse::Forbidden()
-                        .json(ErrorResponse {
-                            error: "merchant_mismatch".to_string(),
-                            message: "Access denied for this merchant".to_string(),
-                        })
-                }
-                _ => HttpResponse::InternalServerError().finish(),
-            }
-        }
-    }
-}
-```
-
-## Key Points
-
-### JWT Authentication
-- **Four auth levels**: basic, with_merchant, with_profile, with_merchant_and_profile
-- **Authorization header**: Token extracted from `Authorization: Bearer <token>`
-- **Path validation**: Ensures JWT claims match path parameters
-- **AuthContext returned**: Contains merchant_id and profile_id from validated JWT
-- **Early return on failure**: Use `?` or explicit error handling
-- **OpenAPI security**: Add `security(("Bearer" = []))` to protected endpoints
-
-### Admin API Key Authentication
-<!-- AI-UPDATED: 2025-01-07 - Admin API key documentation -->
-- **Header-based**: `Authorization: admin-api-key=<secret>`, NOT `Bearer`
-- **No JWT validation**: Bypasses JWT token validation entirely
-- **No auth context**: Returns `()` - admin operations don't need merchant/profile scope
-- **Simple comparison**: Validates against configured admin_api_key
-- **OpenAPI security**: Add `security(("api_key" = []))` to admin endpoints
-- **Use cases**: Merchant creation, bootstrap, token generation, system operations
-
-### Internal API Key Authentication
-- **Header-based**: `x-internal-api-key`, compared with `auth.internal_api_key` 
-- **No auth context**: `InternalApiKeyAuth` returns `()`; use it only for service-to-service calls such as the ingestion → transformation loopback
-- **Outside `server_wrap`**: there is no shared helper; compare the header with `get_header_value_by_key` inline (see `authenticate_sftp_internal`) and reject an empty configured key
-- **OpenAPI security**: `security(("InternalApiKey" = []))`
-
-## Common Mistakes
-
-### JWT Authentication
-- Not validating path parameters against JWT claims
-- Using wrong auth level (e.g., basic when merchant validation needed)
-- Forgetting to add security to OpenAPI documentation
-- Not handling auth errors gracefully
-- Passing raw JWT instead of using AuthContext
-- Validating auth after business logic instead of before
-
-### Internal API Key Authentication
-- Reusing the admin key for service-to-service calls; a leaked admin key could then create merchants
-- Leaving a system-triggered route on `NoAuth` when the caller can send the key
-
-### Admin API Key Authentication
-<!-- AI-UPDATED: 2025-01-07 - Admin auth gotchas -->
-- Using `Authorization: Bearer` instead of `Authorization: admin-api-key=<secret>`
-- Trying to extract AuthContext from AdminApiAuth (returns `()`)
-- Using AdminApiAuth for user-scoped operations (use JWT instead)
-- Forgetting to configure admin_api_key in environment configs
-- Not using `Secret<T>` wrapper when accessing config values
+`auth.user_id()` borrows `auth`. Call it before moving `auth.merchant_id` / `auth.profile_id` out
+or before an `async move` closure.
 
 ## Adding a Permission
 
@@ -317,29 +102,33 @@ Account: { scopes: [Read, Write], entities: [Profile, Merchant] },
 
 - The macro generates `Permission::{Entity}{Resource}{Scope}` variants, e.g. `ProfileAccountRead` and `MerchantAccountRead`. `entities` is `Profile` or `Merchant` (`crates/recon_derive/src/macros/generate_permissions.rs`).
 - **The entity decides who can hold the permission.** Recon has no roles; it asks Hyperswitch `/authorize`, which only lets a role whose entity level is at least the permission's entity hold it. `Merchant` excludes profile-level roles. Copying `entities: [Profile]` by mistake silently lets profile-level users in.
-- The resource must also exist in Hyperswitch (`Resource`, permission groups and role grants), and that build must be deployed. Otherwise `authorize_token` rejects the string. The mock user client in tests allows everything, so tests can't prove this part.
-- Use it with `JwtAuth::basic(Permission::MerchantAccountWrite)`.
+- The resource must also exist in Hyperswitch (`Resource`, permission groups and role grants), and that build must be deployed. Otherwise the authorize call rejects the string. The mock user client in tests allows everything, so tests can't prove this part.
+- Use it with `Auth::new([AuthType::Dashboard]).check(Permission::MerchantAccountWrite)`.
+
+## Admin API key
+- `Authorization: admin-api-key=<secret>`, compared with `auth.admin_api_key`; `AdminApiAuth` returns `()`.
+- System-wide, not merchant-scoped: merchant creation, bootstrap, system operations.
+- See `domains/api-keys/AGENT-NOTES.md` for merchant API keys.
+
+## Internal API key
+- `x-internal-api-key`, compared with `auth.internal_api_key`; `InternalApiKeyAuth` returns `()`.
+- Only for service-to-service calls (e.g. ingestion → transformation loopback).
+- Outside `server_wrap` there is no shared helper; compare inline with `get_header_value_by_key`
+  (see `authenticate_sftp_internal`) and reject an empty configured key.
+
+## OpenAPI
+`Bearer` = dashboard JWT, `ApiKey` = merchant or admin key in `Authorization`,
+`InternalApiKey` = internal key. A route accepting several lists each:
+`security(("Bearer" = []), ("ApiKey" = []))`.
+
+## Common mistakes
+- Using `AdminApiAuth` for user-scoped operations (use `Auth`).
+- Reusing the admin key for service-to-service calls; a leaked admin key could then create merchants.
+- Leaving a system-triggered route on `NoAuth` when the caller can send the internal key.
+- Taking a path `profile_id` / `merchant_id` without a `.check(ResourceId::..)` for it.
+- Writing a non-user id into `modified_by`.
+- Forgetting the OpenAPI `security(...)` entry.
 
 ## Related Patterns
-- [ADD-ENDPOINT](ADD-ENDPOINT.md) - For adding new protected endpoints
-- [ERROR-HANDLING](ERROR-HANDLING.md) - For auth error responses
-- [DATABASE-QUERY](DATABASE-QUERY.md) - Using auth context in queries
-
-## Gotchas to Remember
-
-### JWT Authentication
-- JWT tokens expire - handle expiration gracefully
-- Profile ID is optional in JWT - check if needed
-- Auth validation is async - don't forget await
-- Different endpoints need different auth levels
-- Always validate before any business logic
-- Log auth failures for security monitoring
-
-### Admin API Key Authentication
-<!-- AI-UPDATED: 2025-01-07 - Admin auth gotchas -->
-- Admin API keys don't expire (unlike JWT tokens)
-- Admin endpoints bypass all JWT validation
-- Use `.peek()` to access secret values in config
-- Admin operations are system-wide, not merchant-scoped
-- No rate limiting built-in - consider adding if needed
-- Relies on HTTPS for transport security
+- [ADD-ENDPOINT](ADD-ENDPOINT.md)
+- [ERROR-HANDLING](ERROR-HANDLING.md)
