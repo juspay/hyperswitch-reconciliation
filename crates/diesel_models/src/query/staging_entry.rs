@@ -1,6 +1,8 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use bigdecimal::BigDecimal;
-use common_enums::{BalanceDirection, Currency, DieselStagingEntryStatus};
+use common_enums::{
+    BalanceDirection, Currency, DieselStagingEntryStatus, StagingEntryProcessingMode,
+};
 use common_types::{
     date_time::TimeRange,
     pagination::{CursorDirection, PaginationQuery},
@@ -10,8 +12,8 @@ use common_types::{
     units::MinorUnit,
 };
 use common_utils::chunking::chunked;
-use diesel::dsl::{case_when, count_star};
-use diesel::{debug_query, pg::Pg, prelude::*};
+use diesel::dsl::{case_when, count_star, exists};
+use diesel::{debug_query, expression::AsExpression, pg::Pg, prelude::*};
 use error_stack::ResultExt;
 use recon_env::logging;
 
@@ -28,8 +30,8 @@ use crate::{
         transformation_config,
     },
     staging_entry::{
-        StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage, StagingEntryNew,
-        StagingEntryOverviewRow, StagingEntryUpdateInternal,
+        PendingStagingEntryKey, StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage,
+        StagingEntryNew, StagingEntryOverviewRow, StagingEntryUpdateInternal,
     },
     transformation_config::TransformationConfig,
     StorageResult,
@@ -339,19 +341,43 @@ impl StagingEntry {
         Ok(StagingEntryAccountViewPage { views, has_more })
     }
 
-    pub async fn list_all_staging_entries(
-        conn: &impl ReadConnection,
-        status: Option<DieselStagingEntryStatus>,
-        limit: u16,
-    ) -> StorageResult<Vec<Self>> {
-        let mut query = dsl::staging_entry
+    pub async fn find_oldest_pending(conn: &impl ReadConnection) -> StorageResult<Option<Self>> {
+        let query = dsl::staging_entry
+            .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
             .order(dsl::created_at.asc())
-            .limit(limit.into())
-            .into_boxed();
+            .limit(1);
 
-        if let Some(status_filter) = status {
-            query = query.filter(dsl::status.eq(status_filter));
-        }
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
+            query.get_result_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .optional()
+        .change_context(errors::DatabaseError::Others)
+        .attach_with(|| "Error while finding the oldest pending staging entry".to_string())
+    }
+
+    pub async fn list_pending_keys(
+        conn: &impl ReadConnection,
+    ) -> StorageResult<Vec<PendingStagingEntryKey>> {
+        let pending_keys_for_mode = |mode: StagingEntryProcessingMode| {
+            let pending_entries = dsl::staging_entry
+                .filter(dsl::account_id.eq(account::id))
+                .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
+                .filter(dsl::processing_mode.eq(mode));
+
+            account::table.filter(exists(pending_entries)).select((
+                account::profile_id,
+                account::id,
+                AsExpression::<diesel::dsl::SqlTypeOf<dsl::processing_mode>>::as_expression(mode),
+            ))
+        };
+
+        let query = pending_keys_for_mode(StagingEntryProcessingMode::Transaction).union_all(
+            pending_keys_for_mode(StagingEntryProcessingMode::Confirmation),
+        );
 
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
 
@@ -361,7 +387,37 @@ impl StagingEntry {
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_with(|| "Error while listing all staging entries".to_string())
+        .attach("Error while listing pending staging entry keys")
+    }
+
+    pub async fn find_oldest_pending_by_account_and_processing_mode(
+        conn: &impl ReadConnection,
+        account_id: &str,
+        processing_mode: StagingEntryProcessingMode,
+    ) -> StorageResult<Option<Self>> {
+        let query = dsl::staging_entry
+            .filter(dsl::status.eq(DieselStagingEntryStatus::Pending))
+            .filter(dsl::account_id.eq(account_id.to_owned()))
+            .filter(dsl::processing_mode.eq(processing_mode))
+            .order(dsl::created_at.asc())
+            .limit(1);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        let oldest_entries: Vec<Self> =
+            generics::db_metrics::track_database_call::<staging_entry::table, _, _>(
+                query.get_results_async(conn.inner()),
+                generics::db_metrics::DatabaseOperation::Filter,
+            )
+            .await
+            .change_context(errors::DatabaseError::Others)
+            .attach_with(|| {
+                format!(
+                    "Error while finding the oldest pending staging entry of account {account_id}"
+                )
+            })?;
+
+        Ok(oldest_entries.into_iter().next())
     }
 
     pub async fn count_pending_by_profile(

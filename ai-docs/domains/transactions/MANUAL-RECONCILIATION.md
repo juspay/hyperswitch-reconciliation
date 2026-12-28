@@ -14,7 +14,7 @@
 ## Three things v1 silently loses, and v2 does not
 - **`exposed_metadata` is written as `json!({})`** on every entry v1 rebuilds. That field is what entry list filters and reporting read, so a manually reconciled transaction drops out of metadata-filtered views. v2 projects it for real (see the fresh/carried rule below).
 - **Re-sent entries lose `primary_staging_entry_id` and `transformation_config_id`.** v1 filters already-`Processed` staging entries out of its lookup map, so both resolve to `None`.
-- **…which strands their `search_duplicate` rows as `Archived`.** `EntryNew::batch_insert_chunked` reactivates a duplicate *only* for entries that carry a `primary_staging_entry_id` (`diesel_models/src/query/entry.rs`), so an entry that lost the field never comes back to `Active`. Dropping that field anywhere in a versioning flow has this effect — it is not specific to manual recon.
+- **…which strands their `search_duplicate` rows as `Archived`.** `EntryNew::batch_insert_chunked_deferred` reactivates a duplicate *only* for entries that carry a `primary_staging_entry_id` (`diesel_models/src/query/entry.rs`), so an entry that lost the field never comes back to `Active`. Dropping that field anywhere in a versioning flow has this effect — it is not specific to manual recon.
 - **Neither v1 nor `force_reconcile`/void/post re-emits `search_entry_key` rows**, so searchable metadata kept pointing at the superseded version. v2 writes them for the new version (see below).
 
 ## The operations (`EntryOp`, internally tagged on `op`)

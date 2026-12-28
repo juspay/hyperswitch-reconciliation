@@ -25,6 +25,11 @@
 - **Match Passed + Remaining Expected** → `Expected`
 - **Match Passed + No Remaining** → `Posted`
 
+### Current Underpayment Limitation
+<!-- AI-UPDATED: 2026-11-11 - Distinguish characterization from a balanced-ledger invariant -->
+- SingleSingle replaces the entire Expected placeholder when a real target arrives, even when underpaid and outside tolerance. For a 100.00 source and 40.00 target, current account components become 100.00 pending credits and 40.00 mismatched debits; no 60.00 residual entry or active search expectation is retained.
+- The 60.00 difference is recorded in mismatch variance data, not account components. The baseline test `characterizes_single_single_underpayment_without_residual_expectation` preserves this existing behavior for the concurrency work; it does **not** assert that the ledger balances or endorse the behavior as correct. Any residual-tracking correction needs a separate business-semantics change.
+
 <!-- AI-UPDATED: 2026-03-06 - Added tolerance behavior for OneToOneSingleSingle -->
 ### Tolerance Behavior (SingleSingle only)
 - `target_account.tolerance_config` is optional and versioned (`ToleranceConfigV1`).

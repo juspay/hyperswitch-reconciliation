@@ -31,6 +31,7 @@ The reconciliation system provides automated transaction matching and settlement
 
 ### Operational Guidance
 - **[AGENT-NOTES.md](./AGENT-NOTES.md)** - Critical rules, gotchas, and operational procedures
+- **[PARALLEL-RECON-PLAN.md](./PARALLEL-RECON-PLAN.md)** - Lane-concurrency scope, assumptions, staged implementation, review gates, and current checkpoint
 
 ## Key Components
 

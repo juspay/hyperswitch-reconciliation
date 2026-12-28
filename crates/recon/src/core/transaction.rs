@@ -40,6 +40,7 @@ use common_utils::{auth::AuthContext, date_time, errors::ErrorSwitchFrom};
 use diesel_models::{
     connection::WriteConnection,
     entry::EntryNew,
+    query::account_balance::AccountBalanceAccumulator,
     transaction::{Transaction, TransactionNew},
 };
 use diesel_models::{errors::DatabaseError, transaction::TransactionVersionUpdate};
@@ -446,6 +447,8 @@ pub async fn void_transaction_core(
 
     let void_transaction = conn
         .transaction(|txn| async move {
+            let mut balances = AccountBalanceAccumulator::new();
+
             // Step 1: Archive old data using the centralized function
             let (
                 _archived_transaction,
@@ -454,9 +457,10 @@ pub async fn void_transaction_core(
                 _archived_search_group,
             ) = state
                 .store
-                .discard_transaction_with_entries_and_expectations(
+                .discard_transaction_with_entries_and_expectations_deferred(
                     &txn,
                     existing_transaction.clone(),
+                    &mut balances,
                 )
                 .await
                 .map_err(|e| *e.current_context())?;
@@ -486,12 +490,18 @@ pub async fn void_transaction_core(
             }
 
             // Batch insert new entries
-            let inserted_entries = EntryNew::batch_insert_chunked(&txn, new_entries)
-                .await
-                .map_err(|e| {
-                    logging::error!("Failed to batch insert new entries: {:?}", e);
-                    *e.current_context()
-                })?;
+            let inserted_entries =
+                EntryNew::batch_insert_chunked_deferred(&txn, new_entries, &mut balances)
+                    .await
+                    .map_err(|e| {
+                        logging::error!("Failed to batch insert new entries: {:?}", e);
+                        *e.current_context()
+                    })?;
+
+            balances.flush(&txn).await.map_err(|e| {
+                logging::error!("Failed to apply account balance changes: {:?}", e);
+                *e.current_context()
+            })?;
 
             // Create the void transaction
             let update = TransactionVersionUpdate {
@@ -537,6 +547,8 @@ pub async fn manual_post_transaction_core(
 
     let posted_transaction = conn
         .transaction(|txn| async move {
+            let mut balances = AccountBalanceAccumulator::new();
+
             // Step 1: Archive old data using the centralized function
             let (
                 _archived_transaction,
@@ -545,9 +557,10 @@ pub async fn manual_post_transaction_core(
                 _archived_search_group,
             ) = state
                 .store
-                .discard_transaction_with_entries_and_expectations(
+                .discard_transaction_with_entries_and_expectations_deferred(
                     &txn,
                     existing_transaction.clone(),
+                    &mut balances,
                 )
                 .await
                 .map_err(|e| *e.current_context())?;
@@ -577,12 +590,18 @@ pub async fn manual_post_transaction_core(
             }
 
             // Batch insert new entries
-            let inserted_entries = EntryNew::batch_insert_chunked(&txn, new_entries)
-                .await
-                .map_err(|e| {
-                    logging::error!("Failed to batch insert posted entries: {:?}", e);
-                    *e.current_context()
-                })?;
+            let inserted_entries =
+                EntryNew::batch_insert_chunked_deferred(&txn, new_entries, &mut balances)
+                    .await
+                    .map_err(|e| {
+                        logging::error!("Failed to batch insert posted entries: {:?}", e);
+                        *e.current_context()
+                    })?;
+
+            balances.flush(&txn).await.map_err(|e| {
+                logging::error!("Failed to apply account balance changes: {:?}", e);
+                *e.current_context()
+            })?;
 
             // Step 3: Create the posted transaction
             let update = TransactionVersionUpdate {

@@ -16,6 +16,15 @@ services:
     networks:
       - recon-network
 
+  # Redis
+  redis:
+    image: valkey/valkey:8
+    container_name: hs-recon-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - recon-network
+
   # Grafana for visualization
   grafana:
     image: grafana/grafana:latest
@@ -73,6 +82,7 @@ services:
       - CONFIG_FILE=config/docker-compose.toml
     depends_on:
       - postgres
+      - redis
       - loki
     volumes:
       - ./config:/app/config

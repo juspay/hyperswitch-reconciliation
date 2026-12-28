@@ -1,7 +1,7 @@
 //! Secret transformers for configuration structs
 use async_trait::async_trait;
 use error_stack::ResultExt;
-use external_services::{ApplicationEncryptionConfig, SchedulerConfig, UserConfig};
+use external_services::{ApplicationEncryptionConfig, RedisConfig, SchedulerConfig, UserConfig};
 use masking::{PeekInterface, Secret};
 use recon_interfaces::secrets_interface::{
     secret_handler::SecretsHandler,
@@ -112,6 +112,11 @@ pub async fn fetch_raw_secrets(
             .change_context(SecretsManagementError::FetchSecretFailed)
             .attach("Failed to decrypt scheduler configuration")?;
 
+    let redis = RedisConfig::convert_to_raw_secret(conf.redis, secret_management_client)
+        .await
+        .change_context(SecretsManagementError::FetchSecretFailed)
+        .attach("Failed to decrypt Redis configuration")?;
+
     Ok(Config {
         database,
         server: conf.server,
@@ -127,5 +132,6 @@ pub async fn fetch_raw_secrets(
         reporting_service: conf.reporting_service,
         application_encryption,
         user_client,
+        redis,
     })
 }

@@ -78,6 +78,7 @@ use diesel_models::{
     connection::WriteConnection,
     entry::EntryNew,
     errors::DatabaseError,
+    query::account_balance::AccountBalanceAccumulator,
     search_duplicate::SearchDuplicateNew,
     search_entry_key::SearchEntryKeyNew,
     staging_entry::{
@@ -223,6 +224,8 @@ pub async fn force_reconcile_transaction(
 
     let reconciled_transaction = conn
         .transaction(|txn| async move {
+            let mut balances = AccountBalanceAccumulator::new();
+
             // Step 1: Archive old data using the centralized function
             let transaction = domain_transaction.convert();
 
@@ -233,7 +236,11 @@ pub async fn force_reconcile_transaction(
                 _archived_search_group,
             ) = state
                 .store
-                .discard_transaction_with_entries_and_expectations(&txn, transaction.clone())
+                .discard_transaction_with_entries_and_expectations_deferred(
+                    &txn,
+                    transaction.clone(),
+                    &mut balances,
+                )
                 .await
                 .map_err(|e| *e.current_context())?;
 
@@ -263,12 +270,18 @@ pub async fn force_reconcile_transaction(
                 .collect();
 
             // Step 3: Batch insert new entries
-            let inserted_entries = EntryNew::batch_insert_chunked(&txn, new_entries)
-                .await
-                .map_err(|e| {
-                    logging::error!("Failed to batch insert force reconciled entries: {:?}", e);
-                    *e.current_context()
-                })?;
+            let inserted_entries =
+                EntryNew::batch_insert_chunked_deferred(&txn, new_entries, &mut balances)
+                    .await
+                    .map_err(|e| {
+                        logging::error!("Failed to batch insert force reconciled entries: {:?}", e);
+                        *e.current_context()
+                    })?;
+
+            balances.flush(&txn).await.map_err(|e| {
+                logging::error!("Failed to apply account balance changes: {:?}", e);
+                *e.current_context()
+            })?;
 
             let update = TransactionVersionUpdate {
                 new_entries: inserted_entries,
@@ -824,6 +837,8 @@ pub async fn manual_transaction_reconciliation(
 
     let final_transaction = conn
         .transaction(|txn| async move {
+            let mut balances = AccountBalanceAccumulator::new();
+
             // Archive old transaction, entries, and expectations
             let (
                 _archived_transaction,
@@ -832,9 +847,10 @@ pub async fn manual_transaction_reconciliation(
                 _archived_search_group,
             ) = state
                 .store
-                .discard_transaction_with_entries_and_expectations(
+                .discard_transaction_with_entries_and_expectations_deferred(
                     &txn,
                     existing_transaction.clone(),
+                    &mut balances,
                 )
                 .await
                 .map_err(|e| *e.current_context())?;
@@ -873,12 +889,18 @@ pub async fn manual_transaction_reconciliation(
             }
 
             // Batch insert new entries
-            let inserted_entries = EntryNew::batch_insert_chunked(&txn, entries_to_create)
-                .await
-                .map_err(|e| {
-                    logging::error!("Failed to batch insert new entries: {e}");
-                    *e.current_context()
-                })?;
+            let inserted_entries =
+                EntryNew::batch_insert_chunked_deferred(&txn, entries_to_create, &mut balances)
+                    .await
+                    .map_err(|e| {
+                        logging::error!("Failed to batch insert new entries: {e}");
+                        *e.current_context()
+                    })?;
+
+            balances.flush(&txn).await.map_err(|e| {
+                logging::error!("Failed to apply account balance changes: {:?}", e);
+                *e.current_context()
+            })?;
 
             // Create the new transaction with determined data
             let db_transaction = TransactionNew::new_versioned(
@@ -1097,9 +1119,15 @@ pub async fn manual_transaction_reconciliation_v2(
 
     let transaction = conn
         .transaction(|txn| async move {
+            let mut balances = AccountBalanceAccumulator::new();
+
             let (transaction, _, _, _) = state
                 .store
-                .discard_transaction_with_entries_and_expectations(&txn, existing_transaction)
+                .discard_transaction_with_entries_and_expectations_deferred(
+                    &txn,
+                    existing_transaction,
+                    &mut balances,
+                )
                 .await
                 .map_err(|e| *e.current_context())?;
 
@@ -1124,9 +1152,15 @@ pub async fn manual_transaction_reconciliation_v2(
                     .map_err(|e| *e.current_context())?;
             }
 
-            let inserted_entries = EntryNew::batch_insert_chunked(&txn, new_entries)
-                .await
-                .map_err(|e| *e.current_context())?;
+            let inserted_entries =
+                EntryNew::batch_insert_chunked_deferred(&txn, new_entries, &mut balances)
+                    .await
+                    .map_err(|e| *e.current_context())?;
+
+            balances.flush(&txn).await.map_err(|e| {
+                logging::error!("Failed to apply account balance changes: {:?}", e);
+                *e.current_context()
+            })?;
 
             let transaction = TransactionNew::new_versioned(
                 transaction,

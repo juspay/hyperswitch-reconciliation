@@ -4,9 +4,11 @@ use actix_web::{
     middleware::ErrorHandlers,
     web, App,
 };
-use common_enums::{FlowProcessorStatus, LinkingProcessorStatus, ReconProcessorStatus};
+use common_enums::{FlowProcessorStatus, LinkingProcessorStatus};
+use domain::recon_engine::processor_settings::recon_processor_channels;
 use external_services::{
-    faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
+    faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
+    scheduler::SchedulerHandler,
 };
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
@@ -104,10 +106,16 @@ pub async fn initialize_server(
         .get_hash_key()
         .map_err(|e| format!("Invalid api_keys.hash_key: {e:?}"))?;
 
-    // Create database store
-    let store = storage_impl::Store::new(&config.database.get_inner().clone().into())
+    // Initialize the external client, then give the storage layer ownership of it.
+    let redis = RedisHandler::from_config(config.redis.get_inner())
         .await
-        .map_err(|e| format!("Failed to create database store: {e:?}"))?;
+        .map_err(|e| format!("Failed to create Redis client: {e:?}"))?;
+    let store = storage_impl::Store::new_with_redis(
+        &config.database.get_inner().clone().into(),
+        storage_impl::RedisStore::new(redis),
+    )
+    .await
+    .map_err(|e| format!("Failed to create database store: {e:?}"))?;
 
     // Create file storage handler
     let file_storage = FileStorageHandler::from_config(&config.file_storage)
@@ -136,7 +144,8 @@ pub async fn initialize_server(
         sftp_file_storage,
     };
 
-    let (sx, rx) = watch::channel(ReconProcessorStatus::Stopped);
+    let (recon_processor, recon_processor_switches, recon_processor_activity) =
+        recon_processor_channels();
     let (linking_sx, linking_rx) = watch::channel(LinkingProcessorStatus::Stopped);
     let (flow_sx, flow_rx) = watch::channel(FlowProcessorStatus::Stopped);
 
@@ -162,7 +171,7 @@ pub async fn initialize_server(
         faas,
         scheduler,
         ingestion,
-        recon_processor_status: sx,
+        recon_processor,
         linking_processor_status: linking_sx,
         flow_processor_status: flow_sx,
         encryption_client,
@@ -170,7 +179,11 @@ pub async fn initialize_server(
         api_key_hash_key,
     };
 
-    tokio::spawn(core::recon_engine::recon_processor_v2(state.clone(), rx));
+    tokio::spawn(core::recon_engine::recon_processor_v2(
+        state.clone(),
+        recon_processor_switches,
+        recon_processor_activity,
+    ));
     tokio::spawn(core::linking_processor::linking_processor(
         state.clone(),
         linking_rx,

@@ -1,4 +1,4 @@
-use common_enums::DieselStagingEntryStatus;
+use common_enums::StagingEntryProcessingMode;
 use common_types::{
     date_time::TimeRange,
     pagination::PaginationQuery,
@@ -8,11 +8,12 @@ use common_types::{
 };
 use diesel_models::{
     staging_entry::{
-        StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage, StagingEntryNew,
-        StagingEntryOverviewRow, StagingEntryUpdate,
+        PendingStagingEntryKey, StagingEntry, StagingEntryAccountView, StagingEntryAccountViewPage,
+        StagingEntryNew, StagingEntryOverviewRow, StagingEntryUpdate,
     },
     StorageResult,
 };
+use futures::{stream, StreamExt, TryStreamExt};
 
 use super::Store;
 
@@ -68,13 +69,49 @@ impl Store {
         StagingEntry::update_by_id(&conn, id, staging_entry_update_internal).await
     }
 
-    pub async fn list_all_staging_entries(
+    pub async fn list_pending_staging_entry_keys(
         &self,
-        status: Option<DieselStagingEntryStatus>,
-        limit: u16,
-    ) -> StorageResult<Vec<StagingEntry>> {
+    ) -> StorageResult<Vec<PendingStagingEntryKey>> {
         let conn = self.read_conn().await?;
-        StagingEntry::list_all_staging_entries(&conn, status, limit).await
+        StagingEntry::list_pending_keys(&conn).await
+    }
+
+    pub async fn find_oldest_pending_staging_entry_among(
+        &self,
+        accounts_and_modes: &[(&str, StagingEntryProcessingMode)],
+    ) -> StorageResult<Option<StagingEntry>> {
+        const MAX_CONCURRENCY: usize = 5;
+
+        let lookups = accounts_and_modes
+            .iter()
+            .map(|(account_id, mode)| async move {
+                let conn = self.read_conn().await?;
+                StagingEntry::find_oldest_pending_by_account_and_processing_mode(
+                    &conn, account_id, *mode,
+                )
+                .await
+            });
+        let mut candidates = stream::iter(lookups)
+            .buffered(MAX_CONCURRENCY)
+            .try_filter_map(|entry| futures::future::ready(Ok(entry)))
+            .boxed();
+        let mut oldest: Option<StagingEntry> = None;
+
+        while let Some(entry) = candidates.try_next().await? {
+            if oldest
+                .as_ref()
+                .is_none_or(|current| entry.created_at < current.created_at)
+            {
+                oldest = Some(entry);
+            }
+        }
+
+        Ok(oldest)
+    }
+
+    pub async fn find_oldest_pending(&self) -> StorageResult<Option<StagingEntry>> {
+        let conn = self.read_conn().await?;
+        StagingEntry::find_oldest_pending(&conn).await
     }
 
     pub async fn list_staging_entries_by_profile_id(

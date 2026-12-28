@@ -13,6 +13,7 @@ pub mod merchant_account;
 pub mod metadata_schema;
 pub mod recon_rule;
 pub mod recon_rule_account;
+pub mod redis;
 pub mod report_schedule;
 pub mod report_schedule_history;
 pub mod search_duplicate;
@@ -26,3 +27,4 @@ pub mod transaction_flow;
 pub mod transformation;
 
 pub use database::store::Store;
+pub use redis::{RedisConnInterface, RedisStore};
