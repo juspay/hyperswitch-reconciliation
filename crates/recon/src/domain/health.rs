@@ -3,7 +3,6 @@ use std::time::Duration;
 use api_models::health::ComponentHealth;
 use common_enums::ReconHealthComponent;
 use error_stack::{Report, ResultExt};
-use external_services::RedisConfig;
 use recon_env::logging;
 
 use crate::{errors::health::HealthCheckError, routes::AppState};
@@ -14,12 +13,6 @@ pub async fn check(
     state: &AppState,
     component: ReconHealthComponent,
 ) -> ComponentHealth<ReconHealthComponent> {
-    if component == ReconHealthComponent::Redis
-        && matches!(state.config.redis.get_inner(), RedisConfig::Noop)
-    {
-        return ComponentHealth::Skipped { component };
-    }
-
     let health_check = async {
         match component {
             ReconHealthComponent::Database => state

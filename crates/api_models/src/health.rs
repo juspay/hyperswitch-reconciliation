@@ -5,17 +5,8 @@ use utoipa::ToSchema;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ComponentHealth<T> {
-    Healthy {
-        component: T,
-    },
-    Unhealthy {
-        component: T,
-        error: String,
-    },
-    /// An optional dependency is disabled and was not checked.
-    Skipped {
-        component: T,
-    },
+    Healthy { component: T },
+    Unhealthy { component: T, error: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -27,6 +18,6 @@ impl<T> DeepHealthResponse<T> {
     pub fn is_healthy(&self) -> bool {
         self.components
             .iter()
-            .all(|health| !matches!(health, ComponentHealth::Unhealthy { .. }))
+            .all(|health| matches!(health, ComponentHealth::Healthy { .. }))
     }
 }
