@@ -12,11 +12,10 @@ RUN apt-get update \
         pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy manifests
-COPY Cargo.toml ./
+# Copy the committed dependency resolution alongside the manifests.
+COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
 
-# Generate new Cargo.lock and build dependencies
 RUN cargo build --release
 
 # Runtime stage
