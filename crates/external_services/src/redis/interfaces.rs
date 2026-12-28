@@ -15,6 +15,9 @@ pub enum RedisConnectionError {
     #[error("Failed to connect to Redis")]
     ConnectionFailed,
 
+    #[error("Redis did not respond to PING with PONG")]
+    HealthCheckFailed,
+
     #[error("Redis is not configured")]
     NotConfigured,
 }

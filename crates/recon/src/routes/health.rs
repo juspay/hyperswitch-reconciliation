@@ -48,6 +48,7 @@ pub async fn get_health(state: web::Data<AppState>, http_req: HttpRequest) -> im
 #[utoipa::path(
     get,
     path = "/health/deep",
+    description = "Checks dependencies, including a Redis PING when Redis is enabled. The noop Redis backend reports not_configured without failing deep health.",
     tag = "Health",
     responses(
         (status = 200, description = "All dependencies are healthy", body = DeepHealthResponse<ReconHealthComponent>),
