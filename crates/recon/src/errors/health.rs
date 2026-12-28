@@ -8,6 +8,9 @@ pub enum HealthCheckError {
     #[error("Unable to reach Redis")]
     RedisUnreachable,
 
+    #[error("Redis is not configured")]
+    RedisNotConfigured,
+
     #[error("Unable to reach the encryption service")]
     EncryptionUnreachable,
 

@@ -3,6 +3,7 @@ use std::time::Duration;
 use api_models::health::ComponentHealth;
 use common_enums::ReconHealthComponent;
 use error_stack::{Report, ResultExt};
+use external_services::RedisConnectionError;
 use recon_env::logging;
 
 use crate::{errors::health::HealthCheckError, routes::AppState};
@@ -20,11 +21,15 @@ pub async fn check(
                 .health_check()
                 .await
                 .change_context(HealthCheckError::DatabaseUnreachable),
-            ReconHealthComponent::Redis => state
-                .store
-                .redis_health_check()
-                .await
-                .change_context(HealthCheckError::RedisUnreachable),
+            ReconHealthComponent::Redis => {
+                state.store.redis_health_check().await.map_err(|report| {
+                    let context = match report.current_context() {
+                        RedisConnectionError::NotConfigured => HealthCheckError::RedisNotConfigured,
+                        _ => HealthCheckError::RedisUnreachable,
+                    };
+                    report.change_context(context)
+                })
+            }
             ReconHealthComponent::Encryption => state
                 .encryption_client
                 .health_check()
@@ -66,6 +71,14 @@ pub async fn check(
 
     match result {
         Ok(()) => ComponentHealth::Healthy { component },
+        Err(report)
+            if matches!(
+                report.current_context(),
+                HealthCheckError::RedisNotConfigured
+            ) =>
+        {
+            ComponentHealth::NotConfigured { component }
+        }
         Err(report) => {
             // The full report (hosts, URLs) is logged; the response carries only the message
             logging::error!(%component, error = ?report, "Deep health check failed");

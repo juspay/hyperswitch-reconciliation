@@ -11,20 +11,14 @@ use super::{
 };
 
 #[derive(Clone)]
-enum RedisBackend {
-    Noop,
-    Connected(Arc<dyn RedisInterface>),
-}
-
-#[derive(Clone)]
 pub struct RedisHandler {
-    redis: RedisBackend,
+    redis: Arc<dyn RedisInterface>,
 }
 
 impl Default for RedisHandler {
     fn default() -> Self {
         Self {
-            redis: RedisBackend::Noop,
+            redis: Arc::new(NoopRedisClient),
         }
     }
 }
@@ -37,35 +31,27 @@ impl RedisHandler {
             Report::new(RedisConnectionError::ConfigurationError).attach(validation_error)
         })?;
 
-        let redis = match config {
+        let redis: Arc<dyn RedisInterface> = match config {
             RedisConfig::AwsElasticache { aws_elasticache } => {
-                RedisBackend::Connected(Arc::new(AwsElastiCacheClient::new(aws_elasticache).await?))
+                Arc::new(AwsElastiCacheClient::new(aws_elasticache).await?)
             }
-            RedisConfig::OciCache { oci_cache } => {
-                RedisBackend::Connected(Arc::new(OciCacheClient::new(oci_cache).await?))
-            }
+            RedisConfig::OciCache { oci_cache } => Arc::new(OciCacheClient::new(oci_cache).await?),
             RedisConfig::SelfHosted { self_hosted } => {
-                RedisBackend::Connected(Arc::new(SelfHostedRedisClient::new(self_hosted).await?))
+                Arc::new(SelfHostedRedisClient::new(self_hosted).await?)
             }
-            RedisConfig::Noop => RedisBackend::Noop,
+            RedisConfig::Noop => Arc::new(NoopRedisClient),
         };
 
         Ok(Self { redis })
     }
 
     pub fn connection(&self) -> RedisClientResult<RedisConnection, RedisConnectionError> {
-        match &self.redis {
-            RedisBackend::Noop => NoopRedisClient.connection(),
-            RedisBackend::Connected(client) => client.connection(),
-        }
+        self.redis.connection()
     }
 
     /// Check the configured connection without reading or writing cache keys.
     pub async fn health_check(&self) -> RedisClientResult<(), RedisConnectionError> {
-        let mut connection = match &self.redis {
-            RedisBackend::Noop => return Ok(()),
-            RedisBackend::Connected(client) => client.connection()?,
-        };
+        let mut connection = self.connection()?;
         let response = ::redis::cmd("PING")
             .query_async::<String>(&mut connection)
             .await
