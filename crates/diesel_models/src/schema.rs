@@ -320,8 +320,6 @@ diesel::table! {
         profile_id -> Varchar,
         #[max_length = 64]
         config_id -> Varchar,
-        #[max_length = 64]
-        scheduler_job_id -> Varchar,
         schedule_data -> Jsonb,
         is_active -> Bool,
         created_at -> Timestamp,

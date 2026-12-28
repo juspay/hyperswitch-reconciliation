@@ -15,7 +15,6 @@ pub struct ReportSchedule {
     pub merchant_id: MerchantId,
     pub profile_id: String,
     pub config_id: String,
-    pub scheduler_job_id: String,
     pub schedule_data: ReportScheduleData,
     pub is_active: bool,
     pub created_at: PrimitiveDateTime,
@@ -29,7 +28,6 @@ pub struct ReportScheduleNew {
     pub merchant_id: MerchantId,
     pub profile_id: String,
     pub config_id: String,
-    pub scheduler_job_id: String,
     pub schedule_data: ReportScheduleData,
     pub is_active: bool,
     pub created_at: PrimitiveDateTime,
@@ -43,7 +41,6 @@ impl ReportScheduleNew {
         merchant_id: MerchantId,
         profile_id: String,
         config_id: String,
-        scheduler_job_id: String,
         schedule_data: ReportScheduleData,
     ) -> Self {
         let now = date_time::now();
@@ -53,7 +50,6 @@ impl ReportScheduleNew {
             merchant_id,
             profile_id,
             config_id,
-            scheduler_job_id,
             schedule_data,
             is_active: true,
             created_at: now,
@@ -75,6 +71,7 @@ pub struct ReportScheduleDataV1 {
     pub report_type: ReportType,
     pub delivery: ReportDelivery,
     pub trigger: ReportTrigger,
+    pub scheduler_job_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
