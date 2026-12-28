@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.28.1
+
+### Features
+
+- **recon:** Check Redis status in deep health ([#92](https://github.com/juspay/hyperswitch-reconciliation/pull/92)) ([`fb39c27`](https://github.com/juspay/hyperswitch-reconciliation/commit/fb39c27570d7f57f7577de9a5f90f22a5c0a767b))
+
+**Full Changelog:** [`2026.12.28.0...2026.12.28.1`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.28.0...2026.12.28.1)
+
+- - -
+
 ## 2026.12.28.0
 
 ### Bug Fixes
