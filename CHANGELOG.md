@@ -4,6 +4,20 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.28.0
+
+### Bug Fixes
+
+- **docker:** Use the committed Cargo lockfile ([#91](https://github.com/juspay/hyperswitch-reconciliation/pull/91)) ([`b43900c`](https://github.com/juspay/hyperswitch-reconciliation/commit/b43900c39c5ac275142c5ee7967271b076f1dca6))
+
+### Refactors
+
+- **recon-env:** Simplify the RUN_ENV fallback ([#89](https://github.com/juspay/hyperswitch-reconciliation/pull/89)) ([`4ce6733`](https://github.com/juspay/hyperswitch-reconciliation/commit/4ce6733d1b8fd000d58b2502db1cbf94381c2ae5))
+
+**Full Changelog:** [`2026.12.24.1...2026.12.28.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.24.1...2026.12.28.0)
+
+- - -
+
 ## 2026.12.24.1
 
 ### Performance
