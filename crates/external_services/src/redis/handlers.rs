@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 
 use super::{
     config::RedisConfig,
@@ -49,17 +49,7 @@ impl RedisHandler {
         self.redis.connection()
     }
 
-    /// Check the configured connection without reading or writing cache keys.
     pub async fn health_check(&self) -> RedisClientResult<(), RedisConnectionError> {
-        let mut connection = self.connection()?;
-        let response = ::redis::cmd("PING")
-            .query_async::<String>(&mut connection)
-            .await
-            .change_context(RedisConnectionError::HealthCheckFailed)?;
-        if response == "PONG" {
-            Ok(())
-        } else {
-            Err(Report::new(RedisConnectionError::HealthCheckFailed))
-        }
+        self.redis.health_check().await
     }
 }

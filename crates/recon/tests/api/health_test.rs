@@ -1,5 +1,6 @@
 use api_models::health::DeepHealthResponse;
 use common_enums::ReconHealthComponent;
+use strum::IntoEnumIterator;
 
 use crate::common::TestApp;
 use pretty_assertions::assert_eq;
@@ -34,7 +35,7 @@ async fn health_check_with_wrong_method_returns_405() {
 }
 
 #[actix_web::test]
-async fn deep_health_returns_healthy_response() {
+async fn deep_health_reports_each_component() {
     // Arrange
     let app = TestApp::new().await;
     let client = app.api_client();
@@ -46,5 +47,6 @@ async fn deep_health_returns_healthy_response() {
     assert_eq!(response.status(), 200);
 
     let body: DeepHealthResponse<ReconHealthComponent> = response.json().await.unwrap();
+    assert_eq!(body.components.len(), ReconHealthComponent::iter().count());
     assert!(body.is_healthy());
 }

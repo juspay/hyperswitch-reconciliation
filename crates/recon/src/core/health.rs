@@ -1,7 +1,6 @@
 use actix_web::http::StatusCode;
 use api_models::health::DeepHealthResponse;
 use common_enums::ReconHealthComponent;
-use external_services::RedisConfig;
 use strum::IntoEnumIterator;
 
 use crate::{
@@ -17,11 +16,8 @@ pub async fn health_check() -> ReconResponse<()> {
 pub async fn deep_health_check(
     state: AppState,
 ) -> ReconResponse<DeepHealthResponse<ReconHealthComponent>> {
-    let redis_enabled = !matches!(state.config.redis.get_inner(), RedisConfig::Noop);
     let components = futures::future::join_all(
-        ReconHealthComponent::iter()
-            .filter(|component| redis_enabled || *component != ReconHealthComponent::Redis)
-            .map(|component| health::check(&state, component)),
+        ReconHealthComponent::iter().map(|component| health::check(&state, component)),
     )
     .await;
     let response = DeepHealthResponse { components };
