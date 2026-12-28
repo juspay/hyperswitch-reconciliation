@@ -17,7 +17,7 @@ pub enum ReportType {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "trigger_type", rename_all = "snake_case")]
 pub enum ReportTrigger {
-    Immediate(DefinedTimeRange),
+    Immediate { window: DefinedTimeRange },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, AsExpression, FromSqlRow)]
