@@ -83,7 +83,7 @@
 <!-- AI-UPDATED: 2026-03-12 - modified_by audit column for staging entries -->
 - **Modified By Tracking**: Staging entries track who modified them via `modified_by` column
   - Database schema: `modified_by VARCHAR(64)` nullable column with partial index
-  - User-initiated changes (API): Populated with `auth_context.user_id` from JWT claims
+  - User-initiated changes (API): Populated with `auth_context.user_id()` from JWT claims
   - System-initiated changes (recon engine): Set to NULL (no user context)
   - Tracked on: creation, void operations, field updates, status transitions
   - Enables audit trail of who made changes to staging entries

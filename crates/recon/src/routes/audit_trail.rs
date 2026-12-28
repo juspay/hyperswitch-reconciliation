@@ -6,7 +6,10 @@ use utoipa::OpenApi;
 use super::AppState;
 use crate::{
     core,
-    services::{api, auth::JwtAuth},
+    services::{
+        api,
+        auth::{Auth, AuthType},
+    },
 };
 
 /// OpenAPI documentation for audit trail endpoints
@@ -36,7 +39,7 @@ pub async fn get_audit_trail(
 ) -> impl Responder {
     let filters = query.into_inner();
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconAuditRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconAuditRead),
         &http_req,
         state,
         |state, auth| async move {

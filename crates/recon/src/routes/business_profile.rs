@@ -9,7 +9,10 @@ use utoipa::OpenApi;
 use super::AppState;
 use crate::{
     core,
-    services::{api, auth::JwtAuth},
+    services::{
+        api,
+        auth::{Auth, AuthType, ResourceId},
+    },
 };
 
 /// OpenAPI documentation for business profile endpoints
@@ -66,7 +69,7 @@ pub async fn list_business_profiles(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        JwtAuth::basic(Permission::MerchantAccountRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::MerchantAccountRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -100,7 +103,7 @@ pub async fn create_business_profile(
 ) -> impl Responder {
     let request = req.into_inner();
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileAccountWrite),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileAccountWrite),
         &http_req,
         state,
         |state, auth| async move {
@@ -136,7 +139,9 @@ pub async fn get_business_profile(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        JwtAuth::with_profile(profile_id.clone(), Permission::ProfileAccountRead),
+        Auth::new([AuthType::Dashboard])
+            .check(Permission::ProfileAccountRead)
+            .check(ResourceId::Profile(profile_id.clone())),
         &http_req,
         state,
         |state, _auth| async move {
@@ -174,7 +179,9 @@ pub async fn update_business_profile(
     let profile_id = path.into_inner();
     let request = req.into_inner();
     api::server_wrap(
-        JwtAuth::with_profile(profile_id.clone(), Permission::ProfileAccountWrite),
+        Auth::new([AuthType::Dashboard])
+            .check(Permission::ProfileAccountWrite)
+            .check(ResourceId::Profile(profile_id.clone())),
         &http_req,
         state,
         |state, auth| async move {
@@ -213,7 +220,9 @@ pub async fn get_recon_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        JwtAuth::with_profile(profile_id, Permission::ProfileReconStagingEntryRead),
+        Auth::new([AuthType::Dashboard])
+            .check(Permission::ProfileReconStagingEntryRead)
+            .check(ResourceId::Profile(profile_id)),
         &http_req,
         state,
         |state, auth| async move { core::business_profile::get_recon_status(state, auth).await },
@@ -244,7 +253,9 @@ pub async fn get_linking_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        JwtAuth::with_profile(profile_id, Permission::ProfileReconTransactionRead),
+        Auth::new([AuthType::Dashboard])
+            .check(Permission::ProfileReconTransactionRead)
+            .check(ResourceId::Profile(profile_id)),
         &http_req,
         state,
         |state, auth| async move { core::business_profile::get_linking_status(state, auth).await },
@@ -275,7 +286,9 @@ pub async fn get_flow_status(
 ) -> impl Responder {
     let profile_id = path.into_inner();
     api::server_wrap(
-        JwtAuth::with_profile(profile_id, Permission::ProfileReconTransactionRead),
+        Auth::new([AuthType::Dashboard])
+            .check(Permission::ProfileReconTransactionRead)
+            .check(ResourceId::Profile(profile_id)),
         &http_req,
         state,
         |state, auth| async move { core::business_profile::get_flow_status(state, auth).await },

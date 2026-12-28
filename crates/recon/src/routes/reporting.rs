@@ -8,7 +8,10 @@ use utoipa::OpenApi;
 use crate::{
     core,
     routes::AppState,
-    services::{api, auth::JwtAuth},
+    services::{
+        api,
+        auth::{Auth, AuthType},
+    },
 };
 
 #[derive(OpenApi)]
@@ -50,7 +53,7 @@ pub async fn trigger_transaction_report(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconTransactionRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -81,7 +84,7 @@ pub async fn trigger_exception_report(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconExceptionRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconExceptionRead),
         &http_req,
         state,
         |state, auth| async move {
@@ -112,7 +115,7 @@ pub async fn trigger_transaction_flow_report(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        JwtAuth::basic(Permission::ProfileReconTransactionRead),
+        Auth::new([AuthType::Dashboard]).check(Permission::ProfileReconTransactionRead),
         &http_req,
         state,
         |state, auth| async move {

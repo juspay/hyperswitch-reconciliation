@@ -29,6 +29,7 @@ pub async fn create_api_key(
 
     let plaintext_key = PlaintextApiKey::generate(env::which().prefix());
 
+    let created_by = auth_context.user_id();
     let api_key = state
         .store
         .insert_api_key(ApiKeyNew::new(
@@ -37,7 +38,7 @@ pub async fn create_api_key(
             request.description,
             plaintext_key.hash(&state.api_key_hash_key).into(),
             plaintext_key.display_prefix(),
-            auth_context.user_id,
+            created_by,
             request.expires_at,
             now,
         ))
