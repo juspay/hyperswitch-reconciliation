@@ -19,6 +19,7 @@ use utoipa::ToSchema;
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum ReportRunStatus {
+    Pending,
     GenerationPending,
     GenerationProcessing,
     GenerationProcessed,

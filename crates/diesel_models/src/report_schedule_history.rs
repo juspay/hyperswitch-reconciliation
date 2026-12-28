@@ -54,15 +54,16 @@ impl ReportScheduleHistoryNew {
         window: DefinedTimeRange,
     ) -> Self {
         let now = date_time::now();
+        let data = ReportScheduleHistoryData::V1(ReportScheduleHistoryDataV1::Pending { window });
 
         Self {
             id: generate_id_with_default_len("rpt_hist"),
             report_schedule_history_id,
             report_schedule_id,
             profile_id,
-            status: ReportRunStatus::GenerationPending,
+            status: (&data).into(),
             scheduler_execution_id,
-            data: ReportScheduleHistoryData::V1(ReportScheduleHistoryDataV1::Pending { window }),
+            data,
             version: 1,
             discarded_at: None,
             discarded_status: None,
@@ -78,78 +79,79 @@ impl ReportScheduleHistoryNew {
         let now = date_time::now();
         let window = *previous.data.window();
 
-        let (status, data) = match update {
-            ReportScheduleHistoryVersionUpdate::GenerationProcessingUpdate => (
-                ReportRunStatus::GenerationProcessing,
-                ReportScheduleHistoryDataV1::Pending { window },
-            ),
-            ReportScheduleHistoryVersionUpdate::GenerationProcessedUpdate { file_key } => (
-                ReportRunStatus::GenerationProcessed,
-                ReportScheduleHistoryDataV1::Generated { window, file_key },
-            ),
-            ReportScheduleHistoryVersionUpdate::GenerationFailedUpdate { error_message } => (
-                ReportRunStatus::GenerationFailed,
-                ReportScheduleHistoryDataV1::GenerationFailed {
+        let data = ReportScheduleHistoryData::V1(match update {
+            ReportScheduleHistoryVersionUpdate::GenerationPendingUpdate { generate_job_id } => {
+                ReportScheduleHistoryDataV1::GenerationPending {
                     window,
-                    error_message,
-                },
-            ),
+                    generate_job_id,
+                }
+            }
+            ReportScheduleHistoryVersionUpdate::GenerationProcessingUpdate { generate_job_id } => {
+                ReportScheduleHistoryDataV1::GenerationProcessing {
+                    window,
+                    generate_job_id,
+                }
+            }
+            ReportScheduleHistoryVersionUpdate::GenerationProcessedUpdate {
+                generate_job_id,
+                file_key,
+            } => ReportScheduleHistoryDataV1::GenerationProcessed {
+                window,
+                generate_job_id,
+                file_key,
+            },
+            ReportScheduleHistoryVersionUpdate::GenerationFailedUpdate {
+                generate_job_id,
+                error_message,
+            } => ReportScheduleHistoryDataV1::GenerationFailed {
+                window,
+                generate_job_id,
+                error_message,
+            },
             ReportScheduleHistoryVersionUpdate::DeliveryPendingUpdate {
                 file_key,
                 deliver_job_id,
-            } => (
-                ReportRunStatus::DeliveryPending,
-                ReportScheduleHistoryDataV1::Delivery {
-                    window,
-                    file_key,
-                    deliver_job_id,
-                },
-            ),
+            } => ReportScheduleHistoryDataV1::DeliveryPending {
+                window,
+                file_key,
+                deliver_job_id,
+            },
             ReportScheduleHistoryVersionUpdate::DeliveryProcessingUpdate {
                 file_key,
                 deliver_job_id,
-            } => (
-                ReportRunStatus::DeliveryProcessing,
-                ReportScheduleHistoryDataV1::Delivery {
-                    window,
-                    file_key,
-                    deliver_job_id,
-                },
-            ),
+            } => ReportScheduleHistoryDataV1::DeliveryProcessing {
+                window,
+                file_key,
+                deliver_job_id,
+            },
             ReportScheduleHistoryVersionUpdate::DeliveryProcessedUpdate {
                 file_key,
                 deliver_job_id,
-            } => (
-                ReportRunStatus::DeliveryProcessed,
-                ReportScheduleHistoryDataV1::Delivery {
-                    window,
-                    file_key,
-                    deliver_job_id,
-                },
-            ),
+            } => ReportScheduleHistoryDataV1::DeliveryProcessed {
+                window,
+                file_key,
+                deliver_job_id,
+            },
             ReportScheduleHistoryVersionUpdate::DeliveryFailedUpdate {
                 file_key,
                 deliver_job_id,
                 error_message,
-            } => (
-                ReportRunStatus::DeliveryFailed,
-                ReportScheduleHistoryDataV1::DeliveryFailed {
-                    window,
-                    file_key,
-                    deliver_job_id,
-                    error_message,
-                },
-            ),
-        };
+            } => ReportScheduleHistoryDataV1::DeliveryFailed {
+                window,
+                file_key,
+                deliver_job_id,
+                error_message,
+            },
+        });
 
         Self {
             id: generate_id_with_default_len("rpt_hist"),
             report_schedule_history_id: previous.report_schedule_history_id,
             report_schedule_id: previous.report_schedule_id,
             profile_id: previous.profile_id,
-            status,
+            status: (&data).into(),
             scheduler_execution_id: previous.scheduler_execution_id,
-            data: ReportScheduleHistoryData::V1(data),
+            data,
             version: previous.version + 1,
             discarded_at: None,
             discarded_status: None,
@@ -161,11 +163,18 @@ impl ReportScheduleHistoryNew {
 
 #[derive(Debug, Clone)]
 pub enum ReportScheduleHistoryVersionUpdate {
-    GenerationProcessingUpdate,
+    GenerationPendingUpdate {
+        generate_job_id: String,
+    },
+    GenerationProcessingUpdate {
+        generate_job_id: String,
+    },
     GenerationProcessedUpdate {
+        generate_job_id: String,
         file_key: PathBuf,
     },
     GenerationFailedUpdate {
+        generate_job_id: String,
         error_message: String,
     },
     DeliveryPendingUpdate {
