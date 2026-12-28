@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use common_enums::ReportRunStatus;
+use common_enums::ReportHistoryStatus;
 use common_types::{
     date_time::DefinedTimeRange,
     reporting::{ReportScheduleHistoryData, ReportScheduleHistoryDataV1},
@@ -18,12 +18,12 @@ pub struct ReportScheduleHistory {
     pub report_schedule_history_id: String,
     pub report_schedule_id: String,
     pub profile_id: String,
-    pub status: ReportRunStatus,
+    pub status: ReportHistoryStatus,
     pub scheduler_execution_id: String,
     pub data: ReportScheduleHistoryData,
     pub version: i32,
     pub discarded_at: Option<PrimitiveDateTime>,
-    pub discarded_status: Option<ReportRunStatus>,
+    pub discarded_status: Option<ReportHistoryStatus>,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
 }
@@ -35,12 +35,12 @@ pub struct ReportScheduleHistoryNew {
     pub report_schedule_history_id: String,
     pub report_schedule_id: String,
     pub profile_id: String,
-    pub status: ReportRunStatus,
+    pub status: ReportHistoryStatus,
     pub scheduler_execution_id: String,
     pub data: ReportScheduleHistoryData,
     pub version: i32,
     pub discarded_at: Option<PrimitiveDateTime>,
-    pub discarded_status: Option<ReportRunStatus>,
+    pub discarded_status: Option<ReportHistoryStatus>,
     pub created_at: PrimitiveDateTime,
     pub last_modified_at: PrimitiveDateTime,
 }
@@ -198,15 +198,17 @@ pub enum ReportScheduleHistoryVersionUpdate {
 
 #[derive(Debug, Clone)]
 pub enum ReportScheduleHistoryUpdate {
-    DiscardUpdate { original_status: ReportRunStatus },
+    DiscardUpdate {
+        original_status: ReportHistoryStatus,
+    },
 }
 
 #[derive(Clone, Debug, AsChangeset)]
 #[diesel(table_name = report_schedule_history)]
 pub struct ReportScheduleHistoryUpdateInternal {
-    pub status: ReportRunStatus,
+    pub status: ReportHistoryStatus,
     pub discarded_at: PrimitiveDateTime,
-    pub discarded_status: ReportRunStatus,
+    pub discarded_status: ReportHistoryStatus,
     pub last_modified_at: PrimitiveDateTime,
 }
 
@@ -216,7 +218,7 @@ impl From<ReportScheduleHistoryUpdate> for ReportScheduleHistoryUpdateInternal {
 
         match update {
             ReportScheduleHistoryUpdate::DiscardUpdate { original_status } => Self {
-                status: ReportRunStatus::Discarded,
+                status: ReportHistoryStatus::Discarded,
                 discarded_at: now,
                 discarded_status: original_status,
                 last_modified_at: now,

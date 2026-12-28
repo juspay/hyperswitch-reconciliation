@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use common_enums::ReportRunStatus;
+use common_enums::ReportHistoryStatus;
 use diesel::{deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb};
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +27,7 @@ pub enum ReportScheduleHistoryData {
     V1(ReportScheduleHistoryDataV1),
 }
 
-/// Each variant maps to the `ReportRunStatus` of the same name.
+/// Each variant maps to the `ReportHistoryStatus` of the same name.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 pub enum ReportScheduleHistoryDataV1 {
@@ -93,7 +93,7 @@ impl ReportScheduleHistoryData {
     }
 }
 
-impl From<&ReportScheduleHistoryData> for ReportRunStatus {
+impl From<&ReportScheduleHistoryData> for ReportHistoryStatus {
     fn from(data: &ReportScheduleHistoryData) -> Self {
         match data {
             ReportScheduleHistoryData::V1(v1_data) => v1_data.into(),
@@ -101,7 +101,7 @@ impl From<&ReportScheduleHistoryData> for ReportRunStatus {
     }
 }
 
-impl From<&ReportScheduleHistoryDataV1> for ReportRunStatus {
+impl From<&ReportScheduleHistoryDataV1> for ReportHistoryStatus {
     fn from(data: &ReportScheduleHistoryDataV1) -> Self {
         match data {
             ReportScheduleHistoryDataV1::Pending { .. } => Self::Pending,
