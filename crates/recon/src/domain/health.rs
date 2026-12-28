@@ -21,15 +21,11 @@ pub async fn check(
                 .health_check()
                 .await
                 .change_context(HealthCheckError::DatabaseUnreachable),
-            ReconHealthComponent::Redis => {
-                state.store.redis_health_check().await.map_err(|report| {
-                    let context = match report.current_context() {
-                        RedisConnectionError::NotConfigured => HealthCheckError::RedisNotConfigured,
-                        _ => HealthCheckError::RedisUnreachable,
-                    };
-                    report.change_context(context)
-                })
-            }
+            ReconHealthComponent::Redis => state
+                .store
+                .redis_health_check()
+                .await
+                .change_context(HealthCheckError::RedisUnreachable),
             ReconHealthComponent::Encryption => state
                 .encryption_client
                 .health_check()
@@ -73,8 +69,8 @@ pub async fn check(
         Ok(()) => ComponentHealth::Healthy { component },
         Err(report)
             if matches!(
-                report.current_context(),
-                HealthCheckError::RedisNotConfigured
+                report.downcast_ref::<RedisConnectionError>(),
+                Some(RedisConnectionError::NotConfigured)
             ) =>
         {
             ComponentHealth::NotConfigured { component }
