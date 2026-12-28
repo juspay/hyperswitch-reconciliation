@@ -25,11 +25,9 @@ pub struct DeepHealthResponse<T> {
 
 impl<T> DeepHealthResponse<T> {
     pub fn is_healthy(&self) -> bool {
-        self.components.iter().all(|health| {
-            matches!(
-                health,
-                ComponentHealth::Healthy { .. } | ComponentHealth::NotConfigured { .. }
-            )
+        self.components.iter().all(|health| match health {
+            ComponentHealth::Healthy { .. } | ComponentHealth::NotConfigured { .. } => true,
+            ComponentHealth::Unhealthy { .. } => false,
         })
     }
 }
