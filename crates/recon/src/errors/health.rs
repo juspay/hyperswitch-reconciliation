@@ -5,6 +5,9 @@ pub enum HealthCheckError {
     #[error("Unable to reach the database")]
     DatabaseUnreachable,
 
+    #[error("Unable to reach Redis")]
+    RedisUnreachable,
+
     #[error("Unable to reach the encryption service")]
     EncryptionUnreachable,
 

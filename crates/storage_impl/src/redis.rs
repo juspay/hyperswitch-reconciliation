@@ -30,6 +30,12 @@ impl RedisConnInterface for RedisStore {
     }
 }
 
+impl Store {
+    pub async fn redis_health_check(&self) -> Result<(), Report<RedisConnectionError>> {
+        self.redis_store().client.health_check().await
+    }
+}
+
 impl RedisConnInterface for Store {
     fn get_redis_conn(&self) -> Result<RedisConnection, Report<RedisConnectionError>> {
         self.redis_store().get_redis_conn()

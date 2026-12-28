@@ -20,6 +20,11 @@ pub async fn check(
                 .health_check()
                 .await
                 .change_context(HealthCheckError::DatabaseUnreachable),
+            ReconHealthComponent::Redis => state
+                .store
+                .redis_health_check()
+                .await
+                .change_context(HealthCheckError::RedisUnreachable),
             ReconHealthComponent::Encryption => state
                 .encryption_client
                 .health_check()

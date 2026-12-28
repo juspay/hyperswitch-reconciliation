@@ -1,5 +1,6 @@
-use api_models::health::DeepHealthResponse;
+use api_models::health::{ComponentHealth, DeepHealthResponse};
 use common_enums::ReconHealthComponent;
+use external_services::RedisConfig;
 use strum::IntoEnumIterator;
 
 use crate::common::TestApp;
@@ -47,6 +48,16 @@ async fn deep_health_reports_each_component() {
     assert_eq!(response.status(), 200);
 
     let body: DeepHealthResponse<ReconHealthComponent> = response.json().await.unwrap();
-    assert_eq!(body.components.len(), ReconHealthComponent::iter().count());
+    let redis_enabled = !matches!(app.config.redis.get_inner(), RedisConfig::Noop);
+    assert_eq!(
+        body.components.len(),
+        ReconHealthComponent::iter().count() - usize::from(!redis_enabled)
+    );
+    assert_eq!(
+        body.components.contains(&ComponentHealth::Healthy {
+            component: ReconHealthComponent::Redis,
+        }),
+        redis_enabled
+    );
     assert!(body.is_healthy());
 }

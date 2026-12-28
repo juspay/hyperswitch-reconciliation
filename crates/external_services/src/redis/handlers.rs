@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use error_stack::{Report, ResultExt};
+
 use super::{
     config::RedisConfig,
     implementations::{
@@ -26,8 +28,7 @@ impl RedisHandler {
         config: &RedisConfig,
     ) -> RedisClientResult<Self, RedisConnectionError> {
         config.validate().map_err(|validation_error| {
-            error_stack::Report::new(RedisConnectionError::ConfigurationError)
-                .attach(validation_error)
+            Report::new(RedisConnectionError::ConfigurationError).attach(validation_error)
         })?;
 
         let redis: Arc<dyn RedisInterface> = match config {
@@ -46,5 +47,19 @@ impl RedisHandler {
 
     pub fn connection(&self) -> RedisClientResult<RedisConnection, RedisConnectionError> {
         self.redis.connection()
+    }
+
+    /// Check the configured connection without reading or writing cache keys.
+    pub async fn health_check(&self) -> RedisClientResult<(), RedisConnectionError> {
+        let mut connection = self.connection()?;
+        let response = ::redis::cmd("PING")
+            .query_async::<String>(&mut connection)
+            .await
+            .change_context(RedisConnectionError::HealthCheckFailed)?;
+        if response == "PONG" {
+            Ok(())
+        } else {
+            Err(Report::new(RedisConnectionError::HealthCheckFailed))
+        }
     }
 }
