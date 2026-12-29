@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use common_enums::ReportHistoryStatus;
+use common_enums::{ReportHistoryStatus, ReportScheduleStatus};
+use common_utils::encryption::Encryption;
 use diesel::{deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb};
 use serde::{Deserialize, Serialize};
 
@@ -23,11 +24,66 @@ pub enum ReportTrigger {
 #[derive(Clone, Debug, Deserialize, Serialize, AsExpression, FromSqlRow)]
 #[diesel(sql_type = Jsonb)]
 #[serde(tag = "data_version", rename_all = "snake_case")]
+pub enum ReportScheduleData {
+    V1(ReportScheduleDataV1),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ReportScheduleDataV1 {
+    Pending {
+        report_type: ReportType,
+        delivery: ReportDelivery,
+        trigger: ReportTrigger,
+    },
+    Processed {
+        report_type: ReportType,
+        delivery: ReportDelivery,
+        trigger: ReportTrigger,
+        scheduler_job_id: String,
+    },
+    Failed {
+        report_type: ReportType,
+        delivery: ReportDelivery,
+        trigger: ReportTrigger,
+        error_message: String,
+    },
+}
+
+impl From<&ReportScheduleData> for ReportScheduleStatus {
+    fn from(data: &ReportScheduleData) -> Self {
+        match data {
+            ReportScheduleData::V1(v1_data) => v1_data.into(),
+        }
+    }
+}
+
+impl From<&ReportScheduleDataV1> for ReportScheduleStatus {
+    fn from(data: &ReportScheduleDataV1) -> Self {
+        match data {
+            ReportScheduleDataV1::Pending { .. } => Self::Pending,
+            ReportScheduleDataV1::Processed { .. } => Self::Processed,
+            ReportScheduleDataV1::Failed { .. } => Self::Failed,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "delivery_type", rename_all = "snake_case")]
+pub enum ReportDelivery {
+    Email { emails: Vec<Encryption> },
+    Webhook { url: String },
+}
+
+common_utils::impl_to_sql_from_sql_json!(ReportScheduleData);
+
+#[derive(Clone, Debug, Deserialize, Serialize, AsExpression, FromSqlRow)]
+#[diesel(sql_type = Jsonb)]
+#[serde(tag = "data_version", rename_all = "snake_case")]
 pub enum ReportScheduleHistoryData {
     V1(ReportScheduleHistoryDataV1),
 }
 
-/// Each variant maps to the `ReportHistoryStatus` of the same name.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 pub enum ReportScheduleHistoryDataV1 {
