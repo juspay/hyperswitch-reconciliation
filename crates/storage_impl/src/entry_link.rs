@@ -38,7 +38,14 @@ pub trait EntryLinkReadInterface {
         entry_link_id: &str,
     ) -> StorageResult<EntryLink>;
 
-    async fn list_flow_pending_entry_links(&self, limit: u16) -> StorageResult<Vec<EntryLink>>;
+    async fn find_oldest_flow_pending_entry_link(&self) -> StorageResult<Option<EntryLink>>;
+
+    async fn find_oldest_flow_pending_entry_link_of_profile(
+        &self,
+        profile_id: &str,
+    ) -> StorageResult<Option<EntryLink>>;
+
+    async fn list_profile_ids_with_flow_pending_entry_links(&self) -> StorageResult<Vec<String>>;
 
     async fn count_flow_pending_entry_links_by_profile_id(
         &self,
@@ -107,9 +114,22 @@ impl EntryLinkReadInterface for Store {
         EntryLink::find_by_profile_and_id(&conn, profile_id, entry_link_id).await
     }
 
-    async fn list_flow_pending_entry_links(&self, limit: u16) -> StorageResult<Vec<EntryLink>> {
+    async fn find_oldest_flow_pending_entry_link(&self) -> StorageResult<Option<EntryLink>> {
         let conn = self.read_conn().await?;
-        EntryLink::list_flow_pending(&conn, limit).await
+        EntryLink::find_oldest_flow_pending(&conn).await
+    }
+
+    async fn find_oldest_flow_pending_entry_link_of_profile(
+        &self,
+        profile_id: &str,
+    ) -> StorageResult<Option<EntryLink>> {
+        let conn = self.read_conn().await?;
+        EntryLink::find_oldest_flow_pending_by_profile_id(&conn, profile_id).await
+    }
+
+    async fn list_profile_ids_with_flow_pending_entry_links(&self) -> StorageResult<Vec<String>> {
+        let conn = self.read_conn().await?;
+        EntryLink::list_profile_ids_with_flow_pending(&conn).await
     }
 
     async fn count_flow_pending_entry_links_by_profile_id(

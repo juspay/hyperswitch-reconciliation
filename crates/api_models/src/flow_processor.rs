@@ -3,6 +3,8 @@ use common_types::flow::status::EntryLinkFlowFailureData;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::lane_processor::{ProcessorStatusRequest, ProcessorStatusResponse};
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FlowTriggerResponse {
@@ -30,12 +32,12 @@ pub struct ApiListFlowEntryLinksFilters {
     pub link_config_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct FlowProcessorStatusResponse {
-    pub status: FlowProcessorStatus,
-}
+pub type FlowProcessorStatusRequest = ProcessorStatusRequest<FlowProcessorStatus>;
+
+pub type FlowProcessorStatusResponse =
+    ProcessorStatusResponse<FlowProcessorStatus, FlowLaneResponse>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct FlowProcessorStatusRequest {
-    pub status: FlowProcessorStatus,
+pub struct FlowLaneResponse {
+    pub profile_id: String,
 }
