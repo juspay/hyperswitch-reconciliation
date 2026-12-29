@@ -1262,3 +1262,72 @@ async fn void_flow_bulk_filters_status_link_config_and_profile(
     assert_processed(&client, &processed).await;
     assert_eq!(graph.stored_flows(&config).await, paths_before);
 }
+
+#[actix_web::test]
+async fn transaction_bulk_void_only_updates_pending_flows_in_the_jwt_profile() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (merchant, profile, token) = client.bootstrap("Flow merchant", "Target profile").await;
+    let setup = setup_flows(&client, &token, &merchant, &profile).await;
+    let edges = [("p1", "s1"), ("p2", "s2"), ("p3", "s3"), ("s1", "b1")];
+    let mut graph = FlowGraph::new(&client, &token, &setup, &edges);
+    graph.add(&["p1", "s1", "p2", "s2", "p3", "s3", "b1"]).await;
+    let pending = graph.link_id(edges[0]).await;
+    let failed = graph.link_id(edges[1]).await;
+    let processed = graph.link_id(edges[2]).await;
+    let other_config = graph.link_id(edges[3]).await;
+    process_link_failure(&client, &failed, NO_FLOW_CONFIG_FOUND).await;
+    let config = create_flow_config(&client, &token, &setup.payment_flow_request()).await;
+    process_link_success(&client, &processed).await;
+    let paths = graph.stored_flows(&config).await;
+
+    let (other_merchant, other_profile, other_token) =
+        client.bootstrap("Other merchant", "Other profile").await;
+    let other_setup = setup_flows(&client, &other_token, &other_merchant, &other_profile).await;
+    let mut other = FlowGraph::new(&client, &other_token, &other_setup, &edges[..1]);
+    other.add(&["p1", "s1"]).await;
+    let foreign = other.link_id(edges[0]).await;
+
+    let post = |body: &Value| {
+        client
+            .post("/transactions/bulk_operations")
+            .with_auth(&token)
+            .json(body)
+    };
+    let payload = json!({
+        "action": {"void": {"reason": "Skip pending flows"}},
+        "selection": {"selection_type": "pending_entry_links"}
+    });
+    let mut invalid = payload.clone();
+    invalid["action"] = json!({"manual_post": {}});
+    assert_api_error(post(&invalid).send().await, 400, "RE_1402").await;
+    let mut override_profile = payload.clone();
+    override_profile["selection"]["profile_id"] = json!(other_profile);
+    assert_eq!(post(&override_profile).send().await.status(), 400);
+
+    let results: Vec<BulkOperationResultItem> =
+        client.expect_success(post(&payload).send().await).await;
+    assert_eq!(results.len(), 2);
+    for id in [&pending, &other_config] {
+        assert!(results.contains(&BulkOperationResultItem {
+            primary_id: id.clone(),
+            status: BulkResultStatus::Success {
+                logical_id: id.clone()
+            },
+        }));
+        let link = get_entry_link(&client, id).await;
+        assert_eq!(link.flow_status, DomainEntryLinkFlowStatus::Void);
+        let data = serde_json::to_value(link.flow_data).unwrap();
+        assert_eq!(data["reason"], "Skip pending flows");
+        assert!(data["modified_by"]
+            .as_str()
+            .is_some_and(|user| !user.is_empty()));
+    }
+    let retry: Vec<BulkOperationResultItem> =
+        client.expect_success(post(&payload).send().await).await;
+    assert!(retry.is_empty());
+    assert_pending(&client, &foreign).await;
+    assert_failed_without_flow_config(&client, &failed).await;
+    assert_processed(&client, &processed).await;
+    assert_eq!(graph.stored_flows(&config).await, paths);
+}

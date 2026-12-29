@@ -97,6 +97,13 @@ pub enum TransactionBulkSelection {
     Filters {
         filters: ApiTransactionAccountFilters,
     },
+    PendingEntryLinks(PendingEntryLinksSelection),
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PendingEntryLinksSelection {
+    pub link_config_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]

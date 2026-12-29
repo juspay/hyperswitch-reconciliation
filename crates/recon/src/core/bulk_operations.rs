@@ -17,7 +17,8 @@ use diesel_models::{
 use error_stack::{Report, ResultExt};
 use futures::StreamExt;
 use storage_impl::{
-    entry::EntryReadInterface, entry_link::EntryLinkReadInterface,
+    entry::EntryReadInterface,
+    entry_link::{EntryLinkReadInterface, EntryLinkWriteInterface},
     transaction::TransactionReadInterface,
 };
 
@@ -259,6 +260,30 @@ pub async fn execute_transaction_bulk_operation(
     let mut results = Vec::new();
 
     let transactions = match request.selection {
+        TransactionBulkSelection::PendingEntryLinks(selection) => {
+            let TransactionBulkAction::Void { reason } = request.action else {
+                return Err(Report::new(
+                    BulkOperationError::InvalidPendingEntryLinkAction,
+                ));
+            };
+            let limit = i64::try_from(MAX_BULK_RECORDS)
+                .change_context(BulkOperationError::InternalServerError)?;
+            let ids = state
+                .store
+                .update_pending_entry_link_flows(
+                    &auth_context.profile_id,
+                    selection.link_config_id,
+                    limit,
+                    flow_processor::void_flow_update(reason, auth_context.user_id),
+                )
+                .await
+                .change_context(BulkOperationError::InternalServerError)?;
+            return Ok(ApplicationResponse::json(
+                ids.into_iter()
+                    .map(|id| bulk_operation_utils::success_result_item(id.clone(), id))
+                    .collect(),
+            ));
+        }
         TransactionBulkSelection::Ids { ids } => {
             let db_transactions = state
                 .store

@@ -1,8 +1,8 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::{
     bulk_operations::{
-        BulkOperationResultItem, TransactionBulkAction, TransactionBulkOperationRequest,
-        TransactionBulkSelection,
+        BulkOperationResultItem, PendingEntryLinksSelection, TransactionBulkAction,
+        TransactionBulkOperationRequest, TransactionBulkSelection,
     },
     transaction::{
         ApiTransactionAccountFilters, GetTransactionResponse, ListTransactionsV2Request,
@@ -54,6 +54,7 @@ use crate::{
             TransactionBulkOperationRequest,
             TransactionBulkAction,
             TransactionBulkSelection,
+            PendingEntryLinksSelection,
             BulkOperationResultItem,
             ListTransactionsV2Request,
             TransactionListSortField,
@@ -165,6 +166,7 @@ pub async fn list_transactions_v2(
     tag = "Transactions",
     security(("Bearer" = [])),
     request_body = TransactionBulkOperationRequest,
+    description = "With selection_type pending_entry_links, void skips flow processing for up to 500 oldest pending entry links in the authenticated profile, optionally scoped by link_config_id. Returns the updated link IDs. Stop and drain flow processing before use. Repeat until the response is empty.",
     responses(
         (status = 200, description = "Bulk operation processed", body = Vec<BulkOperationResultItem>),
         (status = 400, description = "Bad request - Invalid selection or action payload"),

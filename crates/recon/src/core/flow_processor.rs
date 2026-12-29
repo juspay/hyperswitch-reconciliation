@@ -113,21 +113,25 @@ pub async fn void_entry_link_flow_core(
 
     let void_entry_link = state
         .store
-        .update_entry_link_by_id(
-            &entry_link.id,
-            EntryLinkUpdate::FlowUpdate {
-                data: EntryLinkFlowData::V1(EntryLinkFlowDataV1::Void(FlowVoidData::V1(
-                    FlowVoidDataV1 {
-                        reason,
-                        modified_by,
-                    },
-                ))),
-            },
-        )
+        .update_entry_link_by_id(&entry_link.id, void_flow_update(reason, modified_by))
         .await
         .to_not_found_response(|| FlowProcessorError::EntryLinkNotFound)?;
 
     Ok(Some(void_entry_link))
+}
+
+pub(super) fn void_flow_update(
+    reason: Option<String>,
+    modified_by: Option<String>,
+) -> EntryLinkUpdate {
+    EntryLinkUpdate::FlowUpdate {
+        data: EntryLinkFlowData::V1(EntryLinkFlowDataV1::Void(FlowVoidData::V1(
+            FlowVoidDataV1 {
+                reason,
+                modified_by,
+            },
+        ))),
+    }
 }
 
 pub async fn process_entry_link(

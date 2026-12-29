@@ -62,6 +62,14 @@ pub trait EntryLinkReadInterface {
 
 #[async_trait]
 pub trait EntryLinkWriteInterface {
+    async fn update_pending_entry_link_flows(
+        &self,
+        profile_id: &str,
+        link_config_id: Option<String>,
+        limit: i64,
+        update: EntryLinkUpdate,
+    ) -> StorageResult<Vec<String>>;
+
     async fn update_entry_link_by_id(
         &self,
         entry_link_id: &str,
@@ -153,6 +161,18 @@ impl EntryLinkReadInterface for Store {
 
 #[async_trait]
 impl EntryLinkWriteInterface for Store {
+    async fn update_pending_entry_link_flows(
+        &self,
+        profile_id: &str,
+        link_config_id: Option<String>,
+        limit: i64,
+        update: EntryLinkUpdate,
+    ) -> StorageResult<Vec<String>> {
+        let conn = self.write_conn().await?;
+        EntryLink::update_pending_flows(&conn, profile_id, link_config_id, limit, update.into())
+            .await
+    }
+
     async fn update_entry_link_by_id(
         &self,
         entry_link_id: &str,

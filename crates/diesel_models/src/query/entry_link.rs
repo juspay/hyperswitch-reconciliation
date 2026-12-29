@@ -297,6 +297,43 @@ impl EntryLink {
             .collect())
     }
 
+    pub async fn update_pending_flows(
+        conn: &impl WriteConnection,
+        profile_id: &str,
+        link_config_id: Option<String>,
+        limit: i64,
+        update: EntryLinkUpdateInternal,
+    ) -> StorageResult<Vec<String>> {
+        let pending = entry_link::profile_id
+            .eq(profile_id.to_owned())
+            .and(entry_link::flow_status.eq(DieselEntryLinkFlowStatus::Pending));
+        let mut ids = entry_link::table
+            .filter(pending.clone())
+            .limit(limit)
+            .select(entry_link::id)
+            .into_boxed();
+        if let Some(config_id) = link_config_id {
+            ids = ids.filter(entry_link::link_config_id.eq(config_id));
+        }
+
+        // Recheck pending on the write if another worker updated a selected row.
+        let query = diesel::update(
+            entry_link::table
+                .filter(pending)
+                .filter(entry_link::id.eq_any(ids)),
+        )
+        .set(update)
+        .returning(entry_link::id);
+
+        generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::UpdateWithResults,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach("Error while updating pending entry link flows")
+    }
+
     pub async fn update_by_id(
         conn: &impl WriteConnection,
         entry_link_id: &str,
