@@ -952,3 +952,247 @@ async fn expected_entries_record_linking_failure_and_can_be_retried() {
         }
     }
 }
+
+#[rstest]
+#[case::pending(false, Some("No longer needed"))]
+#[case::failed(true, None)]
+#[actix_web::test]
+async fn void_linking_is_terminal_and_preserves_reconciliation(
+    #[case] failed: bool,
+    #[case] reason: Option<&str>,
+) {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (merchant_id, profile_id, token) = client.bootstrap("Void linking", "Void profile").await;
+    let setup = setup_linking(&client, &token, &merchant_id, &profile_id).await;
+    let entry = create_entry(
+        &client,
+        &token,
+        &setup,
+        EntryLinkSide::Transaction,
+        false,
+        "void",
+    )
+    .await;
+    if failed {
+        process_failure(
+            &client,
+            &token,
+            &entry,
+            "No Link Config found for processing",
+        )
+        .await;
+    }
+    let (_, _, other_token) = client.bootstrap("Other merchant", "Other profile").await;
+    let void_path = format!("/linking_processor/{}/void", entry.entry_id);
+    for (auth, id) in [
+        (&other_token, entry.entry_id.as_str()),
+        (&token, "entry_unknown"),
+    ] {
+        assert_api_error(
+            client
+                .put(&format!("/linking_processor/{id}/void"))
+                .with_auth(auth)
+                .json(&json!({"reason": reason}))
+                .send()
+                .await,
+            404,
+            "LP_2001",
+        )
+        .await;
+    }
+    assert_eq!(
+        client
+            .put(&void_path)
+            .with_auth(&token)
+            .json(&json!({"reason": reason}))
+            .send()
+            .await
+            .status(),
+        200,
+    );
+    assert_api_error(
+        client
+            .put(&void_path)
+            .with_auth(&token)
+            .json(&json!({"reason": "overwrite"}))
+            .send()
+            .await,
+        400,
+        "LP_2002",
+    )
+    .await;
+    for (operation, admin) in [("enqueue", false), ("process", true)] {
+        let request = client.post(&format!(
+            "/linking_processor/{}/{operation}",
+            entry.entry_id
+        ));
+        let response = if admin {
+            request.with_admin_key()
+        } else {
+            request.with_auth(&token)
+        }
+        .send()
+        .await;
+        assert_api_error(response, 400, "LP_2002").await;
+    }
+    create_config(&client, &token, &setup.config).await;
+    let counterpart = create_entry(
+        &client,
+        &token,
+        &setup,
+        EntryLinkSide::Confirmation,
+        false,
+        "void",
+    )
+    .await;
+    process_success(&client, &token, &counterpart).await;
+    assert!(linked_entries(&client, &token, &entry.entry_id)
+        .await
+        .is_empty());
+    assert_eq!(
+        serde_json::to_value(get_entry(&client, &token, &entry.entry_id).await).unwrap(),
+        serde_json::to_value(&entry).unwrap(),
+    );
+    // Processing succeeds without a counterpart, but its searchable state is terminal too.
+    assert_api_error(
+        client
+            .put(&format!("/linking_processor/{}/void", counterpart.entry_id))
+            .with_auth(&token)
+            .json(&json!({"reason": null}))
+            .send()
+            .await,
+        400,
+        "LP_2002",
+    )
+    .await;
+}
+
+#[actix_web::test]
+async fn void_linking_bulk_deduplicates_and_isolates_partial_results() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (merchant_id, profile_id, token) = client.bootstrap("Bulk linking", "Bulk profile").await;
+    let setup = setup_linking(&client, &token, &merchant_id, &profile_id).await;
+    let mut entries = Vec::new();
+    for value in ["pending", "failed", "processed"] {
+        entries.push(
+            create_entry(
+                &client,
+                &token,
+                &setup,
+                EntryLinkSide::Transaction,
+                false,
+                value,
+            )
+            .await,
+        );
+    }
+    process_failure(
+        &client,
+        &token,
+        &entries[1],
+        "No Link Config found for processing",
+    )
+    .await;
+    create_config(&client, &token, &setup.config).await;
+    process_success(&client, &token, &entries[2]).await;
+    let counterpart = create_entry(
+        &client,
+        &token,
+        &setup,
+        EntryLinkSide::Confirmation,
+        false,
+        "processed",
+    )
+    .await;
+    process_success(&client, &token, &counterpart).await;
+    let links_before =
+        serde_json::to_value(linked_entries(&client, &token, &entries[2].entry_id).await).unwrap();
+    assert_eq!(links_before.as_array().unwrap().len(), 1);
+
+    let (_, _, other_token) = client.bootstrap("Foreign linking", "Foreign profile").await;
+    // The foreign caller cannot distinguish an existing ID from a missing one.
+    let foreign_response = client.post("/linking_processor/bulk_operations").with_auth(&other_token)
+        .json(&json!({"action":{"void":{"reason":null}}, "selection":{"selection_type":"ids", "ids":[entries[0].entry_id, "entry_unknown"]}}))
+        .send().await;
+    assert_eq!(foreign_response.status(), 200);
+    let foreign: Vec<BulkOperationResultItem> = client.expect_success(foreign_response).await;
+    assert_eq!(foreign.len(), 2);
+    assert!(matches!(
+        &foreign[0].status,
+        BulkResultStatus::Failed {
+            logical_id: None,
+            ..
+        }
+    ));
+    assert_eq!(foreign[0].status, foreign[1].status);
+
+    let response = client.post("/linking_processor/bulk_operations").with_auth(&token)
+        .json(&json!({"action":{"void":{"reason":"Bulk cleanup"}}, "selection":{"selection_type":"ids", "ids":[entries[0].entry_id, entries[1].entry_id, entries[2].entry_id, entries[0].entry_id, "entry_unknown"]}}))
+        .send().await;
+    assert_eq!(response.status(), 200);
+    let results: Vec<BulkOperationResultItem> = client.expect_success(response).await;
+    assert_eq!(results.len(), 4);
+    for entry in &entries[..2] {
+        let result = results
+            .iter()
+            .find(|item| item.primary_id == entry.entry_id)
+            .unwrap();
+        assert_eq!(
+            result.status,
+            BulkResultStatus::Success {
+                logical_id: entry.entry_id.clone()
+            }
+        );
+        assert_api_error(
+            client
+                .post(&format!("/linking_processor/{}/process", entry.entry_id))
+                .with_admin_key()
+                .send()
+                .await,
+            400,
+            "LP_2002",
+        )
+        .await;
+    }
+    assert!(
+        matches!(&results.iter().find(|item| item.primary_id == entries[2].entry_id).unwrap().status,
+        BulkResultStatus::Skipped { logical_id, .. } if logical_id == &entries[2].entry_id)
+    );
+    assert!(matches!(
+        &results
+            .iter()
+            .find(|item| item.primary_id == "entry_unknown")
+            .unwrap()
+            .status,
+        BulkResultStatus::Failed {
+            logical_id: None,
+            ..
+        }
+    ));
+    for entry in &entries {
+        assert_eq!(
+            serde_json::to_value(get_entry(&client, &token, &entry.entry_id).await).unwrap(),
+            serde_json::to_value(entry).unwrap()
+        );
+    }
+    assert_eq!(
+        serde_json::to_value(linked_entries(&client, &token, &entries[2].entry_id).await).unwrap(),
+        links_before
+    );
+    // Deduplication happens before the unique-ID cap and already-void entries are skipped.
+    let response = client.post("/linking_processor/bulk_operations").with_auth(&token)
+        .json(&json!({"action":{"void":{"reason":null}}, "selection":{"selection_type":"ids", "ids":vec![entries[0].entry_id.clone(); 501]}}))
+        .send().await;
+    assert_eq!(response.status(), 200);
+    let repeated: Vec<BulkOperationResultItem> = client.expect_success(response).await;
+    assert_eq!(repeated.len(), 1);
+    assert!(
+        matches!(&repeated[0].status, BulkResultStatus::Skipped { logical_id, .. } if logical_id == &entries[0].entry_id)
+    );
+    let response = client.post("/linking_processor/bulk_operations").with_auth(&token)
+        .json(&json!({"action":{"void":{"reason":null}}, "selection":{"selection_type":"ids", "ids":(0..501).map(|i| format!("entry_missing_{i}")).collect::<Vec<_>>()}}))
+        .send().await;
+    assert_eq!(response.status(), 400);
+}
