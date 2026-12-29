@@ -1,5 +1,9 @@
+use common_enums::ReportScheduleStatus;
 use common_types::reporting::{ReportTrigger, ReportType};
-use common_utils::{date_time, encryption::Encryption, id_type::MerchantId};
+use common_utils::{
+    date_time, encryption::Encryption, id_generation::generate_id_with_default_len,
+    id_type::MerchantId,
+};
 use diesel::{
     deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb, Insertable, Queryable,
 };
@@ -15,6 +19,7 @@ pub struct ReportSchedule {
     pub merchant_id: MerchantId,
     pub profile_id: String,
     pub config_id: String,
+    pub status: ReportScheduleStatus,
     pub schedule_data: ReportScheduleData,
     pub is_active: bool,
     pub created_at: PrimitiveDateTime,
@@ -28,6 +33,7 @@ pub struct ReportScheduleNew {
     pub merchant_id: MerchantId,
     pub profile_id: String,
     pub config_id: String,
+    pub status: ReportScheduleStatus,
     pub schedule_data: ReportScheduleData,
     pub is_active: bool,
     pub created_at: PrimitiveDateTime,
@@ -35,9 +41,7 @@ pub struct ReportScheduleNew {
 }
 
 impl ReportScheduleNew {
-    /// `id` is passed in because the scheduler job is created with it before the row exists.
     pub fn new(
-        id: String,
         merchant_id: MerchantId,
         profile_id: String,
         config_id: String,
@@ -46,10 +50,11 @@ impl ReportScheduleNew {
         let now = date_time::now();
 
         Self {
-            id,
+            id: generate_id_with_default_len("rpt_sched"),
             merchant_id,
             profile_id,
             config_id,
+            status: (&schedule_data).into(),
             schedule_data,
             is_active: true,
             created_at: now,
@@ -67,11 +72,43 @@ pub enum ReportScheduleData {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct ReportScheduleDataV1 {
-    pub report_type: ReportType,
-    pub delivery: ReportDelivery,
-    pub trigger: ReportTrigger,
-    pub scheduler_job_id: String,
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ReportScheduleDataV1 {
+    Pending {
+        report_type: ReportType,
+        delivery: ReportDelivery,
+        trigger: ReportTrigger,
+    },
+    Processed {
+        report_type: ReportType,
+        delivery: ReportDelivery,
+        trigger: ReportTrigger,
+        scheduler_job_id: String,
+    },
+    Failed {
+        report_type: ReportType,
+        delivery: ReportDelivery,
+        trigger: ReportTrigger,
+        error_message: String,
+    },
+}
+
+impl From<&ReportScheduleData> for ReportScheduleStatus {
+    fn from(data: &ReportScheduleData) -> Self {
+        match data {
+            ReportScheduleData::V1(v1_data) => v1_data.into(),
+        }
+    }
+}
+
+impl From<&ReportScheduleDataV1> for ReportScheduleStatus {
+    fn from(data: &ReportScheduleDataV1) -> Self {
+        match data {
+            ReportScheduleDataV1::Pending { .. } => Self::Pending,
+            ReportScheduleDataV1::Processed { .. } => Self::Processed,
+            ReportScheduleDataV1::Failed { .. } => Self::Failed,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

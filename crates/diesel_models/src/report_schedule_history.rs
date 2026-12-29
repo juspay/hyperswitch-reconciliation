@@ -47,7 +47,6 @@ pub struct ReportScheduleHistoryNew {
 
 impl ReportScheduleHistoryNew {
     pub fn new(
-        report_schedule_history_id: String,
         report_schedule_id: String,
         profile_id: String,
         scheduler_execution_id: String,
@@ -58,7 +57,7 @@ impl ReportScheduleHistoryNew {
 
         Self {
             id: generate_id_with_default_len("rpt_hist"),
-            report_schedule_history_id,
+            report_schedule_history_id: generate_id_with_default_len("rpt_hist_main"),
             report_schedule_id,
             profile_id,
             status: (&data).into(),

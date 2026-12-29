@@ -3,6 +3,7 @@ CREATE TABLE report_schedule (
     merchant_id VARCHAR(64) NOT NULL,
     profile_id VARCHAR(64) NOT NULL,
     config_id VARCHAR(64) NOT NULL,
+    status VARCHAR(64) NOT NULL,
     schedule_data JSONB NOT NULL,
     is_active BOOLEAN NOT NULL,
     created_at TIMESTAMP NOT NULL,
