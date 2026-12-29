@@ -1,38 +1,49 @@
-use std::{num::NonZeroU32, time::Duration};
-
-use api_models::recon_engine::{ProcessorLaneKeyResponse, ProcessorLaneResponse};
-use common_enums::{ReconRuleAccountType, StagingEntryProcessingMode};
+use api_models::recon_engine::{ReconLaneKeyResponse, ReconLaneResponse};
+use common_enums::{ReconProcessorStatus, ReconRuleAccountType, StagingEntryProcessingMode};
 use common_types::staging_entry::{ProcessingErrorType, ProcessingErrorTypeV1};
-use error_stack::ResultExt;
 use masking::Secret;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    domain::recon_engine::{
-        lanes::{Lane, LaneRole},
+use crate::domain::{
+    lane_processor::processor_settings::ProcessorStatus,
+    recon_engine::{
+        lanes::{LaneRole, ReconLane, ReconLaneKey},
         ProcessingError,
     },
-    errors::{recon_engine::ReconEngineResult, ReconEngineError},
 };
 
-pub fn duration_from_millis(millis: NonZeroU32) -> Duration {
-    Duration::from_millis(u64::from(millis.get()))
+impl From<ReconProcessorStatus> for ProcessorStatus {
+    fn from(status: ReconProcessorStatus) -> Self {
+        match status {
+            ReconProcessorStatus::Running => Self::Running,
+            ReconProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
 }
 
-pub fn whole_millis(duration: Duration) -> ReconEngineResult<u64> {
-    u64::try_from(duration.as_millis()).change_context(ReconEngineError::InternalServerError)
+impl From<ProcessorStatus> for ReconProcessorStatus {
+    fn from(status: ProcessorStatus) -> Self {
+        match status {
+            ProcessorStatus::Running => Self::Running,
+            ProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
 }
 
-pub fn lane_to_api_response(lane: Lane) -> ProcessorLaneResponse {
-    ProcessorLaneResponse {
-        keys: lane
-            .keys
-            .into_iter()
-            .map(|key| ProcessorLaneKeyResponse {
-                account_id: key.account_id,
-                processing_mode: key.role.into(),
-            })
-            .collect(),
+impl From<ReconLane> for ReconLaneResponse {
+    fn from(lane: ReconLane) -> Self {
+        Self {
+            keys: lane.keys.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<ReconLaneKey> for ReconLaneKeyResponse {
+    fn from(key: ReconLaneKey) -> Self {
+        Self {
+            account_id: key.account_id,
+            processing_mode: key.role.into(),
+        }
     }
 }
 
