@@ -1423,6 +1423,7 @@ pub enum Granularity {
 #[strum(serialize_all = "snake_case")]
 pub enum ReconHealthComponent {
     Database,
+    Redis,
     Encryption,
     UserClient,
     ReconProcessor,
