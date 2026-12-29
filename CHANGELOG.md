@@ -4,6 +4,17 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.29.0
+
+### Features
+
+- **flow-processor:** Process flows in parallel across profiles ([#94](https://github.com/juspay/hyperswitch-reconciliation/pull/94)) ([`d23c456`](https://github.com/juspay/hyperswitch-reconciliation/commit/d23c4560432492abb4755c19e3fff085eb30f9b8))
+- **linking:** Implement lane based parallel processing ([#88](https://github.com/juspay/hyperswitch-reconciliation/pull/88)) ([`a8e49b3`](https://github.com/juspay/hyperswitch-reconciliation/commit/a8e49b300711f9166c2bc071413ce24ba66b8567))
+
+**Full Changelog:** [`2026.12.28.1...2026.12.29.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.28.1...2026.12.29.0)
+
+- - -
+
 ## 2026.12.28.1
 
 ### Features
