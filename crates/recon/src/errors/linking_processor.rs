@@ -5,7 +5,9 @@ use thiserror::Error;
 use api_models::errors::{ApiError, ApiErrorResponse as ApiErrorPayload};
 use common_utils::errors::ErrorSwitchFrom;
 
-use crate::types::ApplicationResponse;
+use crate::{
+    domain::lane_processor::processor_settings::ProcessorSettingsError, types::ApplicationResponse,
+};
 
 #[derive(Debug, Clone, Error)]
 pub enum LinkingProcessorError {
@@ -22,11 +24,26 @@ pub enum LinkingProcessorError {
         current_status: DomainEntryLinkingStatus,
         expected_statuses: Vec<DomainEntryLinkingStatus>,
     },
+
+    #[error("Invalid processor settings: {reason}")]
+    InvalidProcessorSettings { reason: String },
 }
 
 pub type LinkingProcessorResult<T> = Result<T, Report<LinkingProcessorError>>;
 pub type LinkingProcessorResponse<T> =
     Result<ApplicationResponse<T>, Report<LinkingProcessorError>>;
+
+impl ErrorSwitchFrom<ProcessorSettingsError> for LinkingProcessorError {
+    fn switch_from(error: &ProcessorSettingsError) -> Self {
+        match error {
+            ProcessorSettingsError::TooManyActiveLanes => Self::InvalidProcessorSettings {
+                reason: error.to_string(),
+            },
+            ProcessorSettingsError::ProcessorNotAlive
+            | ProcessorSettingsError::StatusValueOutOfRange => Self::InternalServerError,
+        }
+    }
+}
 
 impl ErrorSwitchFrom<LinkingProcessorError> for ApiErrorPayload {
     fn switch_from(error: &LinkingProcessorError) -> Self {
@@ -42,6 +59,9 @@ impl ErrorSwitchFrom<LinkingProcessorError> for ApiErrorPayload {
             }
             LinkingProcessorError::InvalidEntryLinkingStatus { .. } => {
                 Self::BadRequest(ApiError::new("LP", 2002, error.to_string(), None))
+            }
+            LinkingProcessorError::InvalidProcessorSettings { .. } => {
+                Self::BadRequest(ApiError::new("LP", 2003, error.to_string(), None))
             }
         }
     }

@@ -4,9 +4,10 @@ use actix_web::{
     middleware::ErrorHandlers,
     web, App,
 };
-use common_enums::{FlowProcessorStatus, LinkingProcessorStatus};
+use common_enums::FlowProcessorStatus;
 use domain::{
     lane_processor::{processor_settings::processor_channels, run_processor},
+    linking_processor::lane_work::EntryLinkingLaneWork,
     recon_engine::lane_work::StagingEntryLaneWork,
 };
 use external_services::{
@@ -149,7 +150,8 @@ pub async fn initialize_server(
 
     let (recon_processor, recon_processor_switches, recon_processor_activity) =
         processor_channels();
-    let (linking_sx, linking_rx) = watch::channel(LinkingProcessorStatus::Stopped);
+    let (linking_processor, linking_processor_switches, linking_processor_activity) =
+        processor_channels();
     let (flow_sx, flow_rx) = watch::channel(FlowProcessorStatus::Stopped);
 
     // Create encryption client
@@ -175,7 +177,7 @@ pub async fn initialize_server(
         scheduler,
         ingestion,
         recon_processor,
-        linking_processor_status: linking_sx,
+        linking_processor,
         flow_processor_status: flow_sx,
         encryption_client,
         user_client,
@@ -187,9 +189,10 @@ pub async fn initialize_server(
         recon_processor_switches,
         recon_processor_activity,
     ));
-    tokio::spawn(core::linking_processor::linking_processor(
-        state.clone(),
-        linking_rx,
+    tokio::spawn(run_processor(
+        EntryLinkingLaneWork::new(state.clone()),
+        linking_processor_switches,
+        linking_processor_activity,
     ));
     tokio::spawn(core::flow_processor::flow_processor(state.clone(), flow_rx));
 

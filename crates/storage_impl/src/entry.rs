@@ -48,7 +48,14 @@ pub trait EntryReadInterface {
         pagination: PaginationQuery<EntryListSortField>,
     ) -> StorageResult<EntryPage>;
 
-    async fn list_linking_pending_entries(&self, limit: u16) -> StorageResult<Vec<Entry>>;
+    async fn find_oldest_linking_pending_entry(&self) -> StorageResult<Option<Entry>>;
+
+    async fn find_oldest_linking_pending_entry_of_account(
+        &self,
+        account_id: &str,
+    ) -> StorageResult<Option<Entry>>;
+
+    async fn list_account_ids_with_linking_pending_entries(&self) -> StorageResult<Vec<String>>;
 
     async fn count_linking_pending_entries_by_account_ids(
         &self,
@@ -135,9 +142,22 @@ impl EntryReadInterface for Store {
         Entry::list_paginated(&conn, filters, pagination).await
     }
 
-    async fn list_linking_pending_entries(&self, limit: u16) -> StorageResult<Vec<Entry>> {
+    async fn find_oldest_linking_pending_entry(&self) -> StorageResult<Option<Entry>> {
         let conn = self.read_conn().await?;
-        Entry::list_linking_pending(&conn, limit).await
+        Entry::find_oldest_linking_pending(&conn).await
+    }
+
+    async fn find_oldest_linking_pending_entry_of_account(
+        &self,
+        account_id: &str,
+    ) -> StorageResult<Option<Entry>> {
+        let conn = self.read_conn().await?;
+        Entry::find_oldest_linking_pending_by_account_id(&conn, account_id).await
+    }
+
+    async fn list_account_ids_with_linking_pending_entries(&self) -> StorageResult<Vec<String>> {
+        let conn = self.read_conn().await?;
+        Entry::list_account_ids_with_linking_pending(&conn).await
     }
 
     async fn count_linking_pending_entries_by_account_ids(
