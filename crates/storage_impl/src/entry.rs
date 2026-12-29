@@ -20,10 +20,10 @@ pub trait EntryReadInterface {
         limit: Option<i64>,
     ) -> StorageResult<Vec<Entry>>;
 
-    async fn list_linking_entries_by_profile_id(
+    async fn list_entries_by_profile_id_and_linking_filters(
         &self,
         profile_id: &str,
-        filters: ListLinkingEntriesFilters,
+        linking_filters: ListLinkingEntriesFilters,
         limit: Option<i64>,
     ) -> StorageResult<Vec<Entry>>;
 
@@ -98,14 +98,15 @@ impl EntryReadInterface for Store {
         Entry::list_by_primary_ids_and_profile(&conn, ids, profile_id, limit).await
     }
 
-    async fn list_linking_entries_by_profile_id(
+    async fn list_entries_by_profile_id_and_linking_filters(
         &self,
         profile_id: &str,
-        filters: ListLinkingEntriesFilters,
+        linking_filters: ListLinkingEntriesFilters,
         limit: Option<i64>,
     ) -> StorageResult<Vec<Entry>> {
         let conn = self.read_conn().await?;
-        Entry::list_linking_by_profile_id(&conn, profile_id, filters, limit).await
+        Entry::list_by_profile_id_and_linking_filters(&conn, profile_id, linking_filters, limit)
+            .await
     }
 
     async fn find_entry_by_id(&self, entry_id: &str) -> StorageResult<Entry> {

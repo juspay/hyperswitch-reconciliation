@@ -197,10 +197,10 @@ impl Entry {
         })
     }
 
-    pub async fn list_linking_by_profile_id(
+    pub async fn list_by_profile_id_and_linking_filters(
         conn: &impl ReadConnection,
         profile_id: &str,
-        filters: ListLinkingEntriesFilters,
+        linking_filters: ListLinkingEntriesFilters,
         limit: Option<i64>,
     ) -> StorageResult<Vec<Self>> {
         let mut query = entry::table
@@ -210,11 +210,11 @@ impl Entry {
             .order((entry::created_at.asc(), entry::id.asc()))
             .into_boxed();
 
-        if let Some(status) = filters.status {
-            query = query.filter(entry::linking_status.eq_any(status));
+        if let Some(linking_status) = linking_filters.linking_status {
+            query = query.filter(entry::linking_status.eq_any(linking_status));
         }
 
-        if let Some(account_id) = filters.account_id {
+        if let Some(account_id) = linking_filters.account_id {
             query = query.filter(entry::account_id.eq(account_id));
         }
 

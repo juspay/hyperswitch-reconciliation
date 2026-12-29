@@ -17,10 +17,10 @@ pub trait EntryLinkReadInterface {
         limit: Option<i64>,
     ) -> StorageResult<Vec<EntryLink>>;
 
-    async fn list_flow_entry_links_by_profile_id(
+    async fn list_entry_links_by_profile_id_and_flow_filters(
         &self,
         profile_id: &str,
-        filters: ListFlowEntryLinksFilters,
+        flow_filters: ListFlowEntryLinksFilters,
         limit: Option<i64>,
     ) -> StorageResult<Vec<EntryLink>>;
 
@@ -81,14 +81,14 @@ impl EntryLinkReadInterface for Store {
         EntryLink::list_by_primary_ids_and_profile(&conn, ids, profile_id, limit).await
     }
 
-    async fn list_flow_entry_links_by_profile_id(
+    async fn list_entry_links_by_profile_id_and_flow_filters(
         &self,
         profile_id: &str,
-        filters: ListFlowEntryLinksFilters,
+        flow_filters: ListFlowEntryLinksFilters,
         limit: Option<i64>,
     ) -> StorageResult<Vec<EntryLink>> {
         let conn = self.read_conn().await?;
-        EntryLink::list_flow_by_profile_id(&conn, profile_id, filters, limit).await
+        EntryLink::list_by_profile_id_and_flow_filters(&conn, profile_id, flow_filters, limit).await
     }
 
     async fn list_linked_entries_by_entry_id_and_profile_id(

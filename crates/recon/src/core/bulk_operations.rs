@@ -67,7 +67,7 @@ pub async fn execute_linking_bulk_operation(
         }
         LinkingBulkSelection::Filters { filters } => state
             .store
-            .list_linking_entries_by_profile_id(
+            .list_entries_by_profile_id_and_linking_filters(
                 &auth_context.profile_id,
                 ListLinkingEntriesFilters::foreign_from(filters),
                 Some(bulk_operation_utils::get_query_limit(MAX_BULK_RECORDS)?),
@@ -136,7 +136,7 @@ pub async fn execute_flow_bulk_operation(
         }
         FlowBulkSelection::Filters { filters } => state
             .store
-            .list_flow_entry_links_by_profile_id(
+            .list_entry_links_by_profile_id_and_flow_filters(
                 &auth_context.profile_id,
                 ListFlowEntryLinksFilters::foreign_from(filters),
                 Some(bulk_operation_utils::get_query_limit(MAX_BULK_RECORDS)?),

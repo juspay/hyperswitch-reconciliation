@@ -11,7 +11,7 @@ pub mod status;
 
 #[derive(Debug, Clone)]
 pub struct ListFlowEntryLinksFilters {
-    pub status: Option<Vec<DieselEntryLinkFlowStatus>>,
+    pub flow_status: Option<Vec<DieselEntryLinkFlowStatus>>,
     pub link_config_id: Option<String>,
 }
 

@@ -52,10 +52,10 @@ impl EntryLink {
         })
     }
 
-    pub async fn list_flow_by_profile_id(
+    pub async fn list_by_profile_id_and_flow_filters(
         conn: &impl ReadConnection,
         profile_id: &str,
-        filters: ListFlowEntryLinksFilters,
+        flow_filters: ListFlowEntryLinksFilters,
         limit: Option<i64>,
     ) -> StorageResult<Vec<Self>> {
         let mut query = entry_link::table
@@ -64,11 +64,11 @@ impl EntryLink {
             .order((entry_link::created_at.asc(), entry_link::id.asc()))
             .into_boxed();
 
-        if let Some(status) = filters.status {
-            query = query.filter(entry_link::flow_status.eq_any(status));
+        if let Some(flow_status) = flow_filters.flow_status {
+            query = query.filter(entry_link::flow_status.eq_any(flow_status));
         }
 
-        if let Some(link_config_id) = filters.link_config_id {
+        if let Some(link_config_id) = flow_filters.link_config_id {
             query = query.filter(entry_link::link_config_id.eq(link_config_id));
         }
 

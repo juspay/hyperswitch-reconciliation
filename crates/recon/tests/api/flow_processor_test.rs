@@ -35,7 +35,9 @@ use crate::{
             assert_error_message, create_flow_config, flow_config_request, setup_flows,
             update_flow_config, FlowSetup,
         },
-        linking_processor::{assert_api_error, create_entries, linked_entries, process_success},
+        linking_processor_test::{
+            assert_api_error, create_entries, linked_entries, process_success,
+        },
     },
     common::{TestApp, TestClient},
 };

@@ -10,7 +10,7 @@ pub mod status;
 
 #[derive(Debug, Clone)]
 pub struct ListLinkingEntriesFilters {
-    pub status: Option<Vec<DieselEntryLinkingStatus>>,
+    pub linking_status: Option<Vec<DieselEntryLinkingStatus>>,
     pub account_id: Option<String>,
 }
 

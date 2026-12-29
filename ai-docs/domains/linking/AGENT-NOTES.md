@@ -219,6 +219,6 @@ Paths are relative to the repository root.
 - `crates/recon/src/utils/linking_processor.rs` and `crates/recon/src/errors/linking_processor.rs`: persisted failure conversion, failure macro, and API errors.
 - `crates/common_enums/src/linking.rs`, `crates/common_types/src/entry_linking.rs`, and `crates/common_types/src/link_config/`: statuses and versioned payloads.
 - `crates/diesel_models/src/query/`: `entry.rs` selects pending entries; `link_config.rs`, `search_entry_link_key.rs`, and `entry_link.rs` provide config lookup and link persistence.
-- `crates/recon/tests/api/linking_processor.rs` and `link_config_test.rs`: API coverage for arrival order, provisional fan-out, posted candidate consumption, config isolation/selection, account-scoped priority uniqueness (including inactive configs and self-updates), empty-trigger rejection on both create and update, failure/retry, Expected-entry rejection, and config update constraints.
+- `crates/recon/tests/api/linking_processor_test.rs` and `link_config_test.rs`: API coverage for arrival order, provisional fan-out, posted candidate consumption, config isolation/selection, account-scoped priority uniqueness (including inactive configs and self-updates), empty-trigger rejection on both create and update, failure/retry, Expected-entry rejection, and config update constraints.
 
 Related domains: [transactions](../transactions/AGENT-NOTES.md), [recon rules](../recon-rules/AGENT-NOTES.md), [reconciliation](../reconciliation/INDEX.md), [flows](../flows/AGENT-NOTES.md).

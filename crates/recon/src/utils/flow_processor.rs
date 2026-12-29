@@ -16,16 +16,16 @@ use crate::{
 };
 
 pub trait ApiEntryLinkFlowStatusExt {
-    fn to_domain_statuses(self) -> Vec<DomainEntryLinkFlowStatus>;
+    fn to_domain_status(self) -> DomainEntryLinkFlowStatus;
 }
 
 impl ApiEntryLinkFlowStatusExt for ApiEntryLinkFlowStatus {
-    fn to_domain_statuses(self) -> Vec<DomainEntryLinkFlowStatus> {
+    fn to_domain_status(self) -> DomainEntryLinkFlowStatus {
         match self {
-            Self::Pending => vec![DomainEntryLinkFlowStatus::Pending],
-            Self::Processed => vec![DomainEntryLinkFlowStatus::Processed],
-            Self::Void => vec![DomainEntryLinkFlowStatus::Void],
-            Self::Failed(data) => vec![DomainEntryLinkFlowStatus::Failed(data)],
+            Self::Pending => DomainEntryLinkFlowStatus::Pending,
+            Self::Processed => DomainEntryLinkFlowStatus::Processed,
+            Self::Void => DomainEntryLinkFlowStatus::Void,
+            Self::Failed(data) => DomainEntryLinkFlowStatus::Failed(data),
         }
     }
 }
@@ -33,10 +33,10 @@ impl ApiEntryLinkFlowStatusExt for ApiEntryLinkFlowStatus {
 impl ForeignFrom<ApiListFlowEntryLinksFilters> for ListFlowEntryLinksFilters {
     fn foreign_from(value: ApiListFlowEntryLinksFilters) -> Self {
         Self {
-            status: value.status.map(|statuses| {
+            flow_status: value.status.map(|statuses| {
                 statuses
                     .into_iter()
-                    .flat_map(ApiEntryLinkFlowStatus::to_domain_statuses)
+                    .map(ApiEntryLinkFlowStatus::to_domain_status)
                     .map(DieselEntryLinkFlowStatus::from)
                     .collect()
             }),
