@@ -1345,24 +1345,19 @@ async fn void_linking_bulk_filters_status_account_and_profile(
         .await;
     assert_eq!(response.status(), 200);
     let results: Vec<BulkOperationResultItem> = client.expect_success(response).await;
-    let expected = match &status {
-        ApiEntryLinkingStatus::Pending => vec![&pending],
-        ApiEntryLinkingStatus::Failed(_) => vec![&failed],
-        _ => unreachable!("Only pending and failed filters are exercised"),
+    let expected = if matches!(status, ApiEntryLinkingStatus::Pending) {
+        &pending
+    } else {
+        &failed
     };
-    assert_eq!(results.len(), expected.len());
-    for entry in expected {
-        assert_eq!(
-            results
-                .iter()
-                .find(|item| item.primary_id == entry.entry_id)
-                .unwrap()
-                .status,
-            BulkResultStatus::Success {
-                logical_id: entry.entry_id.clone()
-            }
-        );
-    }
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].primary_id, expected.entry_id);
+    assert_eq!(
+        results[0].status,
+        BulkResultStatus::Success {
+            logical_id: expected.entry_id.clone()
+        }
+    );
     for entry in [&pending, &failed, &other_failure] {
         assert_eq!(
             serde_json::to_value(get_entry(&client, &token, &entry.entry_id).await).unwrap(),
