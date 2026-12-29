@@ -11,12 +11,13 @@ use utoipa::ToSchema;
 pub enum DomainEntryLinkingStatus {
     Pending,
     Processed,
-    Failed(EntryLinkingFailureReason),
+    Void,
+    Failed(EntryLinkingFailureData),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, EnumIter, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum EntryLinkingFailureReason {
+pub enum EntryLinkingFailureData {
     Expected,
     InternalError,
     NoTransformationConfigFound,
@@ -30,17 +31,18 @@ impl From<DomainEntryLinkingStatus> for DieselEntryLinkingStatus {
         match value {
             DomainEntryLinkingStatus::Pending => Self::Pending,
             DomainEntryLinkingStatus::Processed => Self::Processed,
+            DomainEntryLinkingStatus::Void => Self::Void,
             DomainEntryLinkingStatus::Failed(reason) => match reason {
-                EntryLinkingFailureReason::Expected => Self::FailedExpectedEntry,
-                EntryLinkingFailureReason::InternalError => Self::FailedInternalError,
-                EntryLinkingFailureReason::NoTransformationConfigFound => {
+                EntryLinkingFailureData::Expected => Self::FailedExpectedEntry,
+                EntryLinkingFailureData::InternalError => Self::FailedInternalError,
+                EntryLinkingFailureData::NoTransformationConfigFound => {
                     Self::FailedNoTransformationConfigFound
                 }
-                EntryLinkingFailureReason::NoLinkConfigFound => Self::FailedNoLinkConfigFound,
-                EntryLinkingFailureReason::MissingSearchIdentifierValue => {
+                EntryLinkingFailureData::NoLinkConfigFound => Self::FailedNoLinkConfigFound,
+                EntryLinkingFailureData::MissingSearchIdentifierValue => {
                     Self::FailedMissingSearchIdentifierValue
                 }
-                EntryLinkingFailureReason::MultiplePostedLinksFound => {
+                EntryLinkingFailureData::MultiplePostedLinksFound => {
                     Self::FailedMultiplePostedLinksFound
                 }
             },
@@ -53,23 +55,24 @@ impl From<DieselEntryLinkingStatus> for DomainEntryLinkingStatus {
         match value {
             DieselEntryLinkingStatus::Pending => Self::Pending,
             DieselEntryLinkingStatus::Processed => Self::Processed,
+            DieselEntryLinkingStatus::Void => Self::Void,
             DieselEntryLinkingStatus::FailedExpectedEntry => {
-                Self::Failed(EntryLinkingFailureReason::Expected)
+                Self::Failed(EntryLinkingFailureData::Expected)
             }
             DieselEntryLinkingStatus::FailedInternalError => {
-                Self::Failed(EntryLinkingFailureReason::InternalError)
+                Self::Failed(EntryLinkingFailureData::InternalError)
             }
             DieselEntryLinkingStatus::FailedNoTransformationConfigFound => {
-                Self::Failed(EntryLinkingFailureReason::NoTransformationConfigFound)
+                Self::Failed(EntryLinkingFailureData::NoTransformationConfigFound)
             }
             DieselEntryLinkingStatus::FailedNoLinkConfigFound => {
-                Self::Failed(EntryLinkingFailureReason::NoLinkConfigFound)
+                Self::Failed(EntryLinkingFailureData::NoLinkConfigFound)
             }
             DieselEntryLinkingStatus::FailedMissingSearchIdentifierValue => {
-                Self::Failed(EntryLinkingFailureReason::MissingSearchIdentifierValue)
+                Self::Failed(EntryLinkingFailureData::MissingSearchIdentifierValue)
             }
             DieselEntryLinkingStatus::FailedMultiplePostedLinksFound => {
-                Self::Failed(EntryLinkingFailureReason::MultiplePostedLinksFound)
+                Self::Failed(EntryLinkingFailureData::MultiplePostedLinksFound)
             }
         }
     }
@@ -82,8 +85,15 @@ impl DomainEntryLinkingStatus {
 
     pub fn is_enqueuable(&self) -> bool {
         match self {
-            Self::Pending | Self::Processed => false,
+            Self::Pending | Self::Processed | Self::Void => false,
             Self::Failed(_) => true,
+        }
+    }
+
+    pub fn is_voidable(&self) -> bool {
+        match self {
+            Self::Pending | Self::Failed(_) => true,
+            Self::Processed | Self::Void => false,
         }
     }
 }

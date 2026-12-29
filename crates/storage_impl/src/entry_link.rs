@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use common_types::flow::ListFlowEntryLinksFilters;
 use diesel_models::{
     entry::Entry,
     entry_link::{EntryLink, EntryLinkUpdate, TransactionEdgeRow, WalkDirection},
@@ -9,6 +10,20 @@ use crate::Store;
 
 #[async_trait]
 pub trait EntryLinkReadInterface {
+    async fn list_entry_links_by_primary_ids_and_profile(
+        &self,
+        ids: &[String],
+        profile_id: &str,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<EntryLink>>;
+
+    async fn list_entry_links_by_profile_id_and_flow_filters(
+        &self,
+        profile_id: &str,
+        flow_filters: ListFlowEntryLinksFilters,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<EntryLink>>;
+
     async fn list_linked_entries_by_entry_id_and_profile_id(
         &self,
         entry_id: &str,
@@ -56,6 +71,26 @@ pub trait EntryLinkWriteInterface {
 
 #[async_trait]
 impl EntryLinkReadInterface for Store {
+    async fn list_entry_links_by_primary_ids_and_profile(
+        &self,
+        ids: &[String],
+        profile_id: &str,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<EntryLink>> {
+        let conn = self.read_conn().await?;
+        EntryLink::list_by_primary_ids_and_profile(&conn, ids, profile_id, limit).await
+    }
+
+    async fn list_entry_links_by_profile_id_and_flow_filters(
+        &self,
+        profile_id: &str,
+        flow_filters: ListFlowEntryLinksFilters,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<EntryLink>> {
+        let conn = self.read_conn().await?;
+        EntryLink::list_by_profile_id_and_flow_filters(&conn, profile_id, flow_filters, limit).await
+    }
+
     async fn list_linked_entries_by_entry_id_and_profile_id(
         &self,
         entry_id: &str,

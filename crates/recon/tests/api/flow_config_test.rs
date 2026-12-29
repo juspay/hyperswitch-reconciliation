@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::{
     api::{
-        linking_processor::{create_config, setup_linking, update_config, LinkingSetup},
+        linking_processor_test::{create_config, setup_linking, update_config, LinkingSetup},
         recon_engine_test::types::{ReconRuleCustomConfig, ReconRuleEngine},
         recon_rule_test::create_test_recon_rule,
     },

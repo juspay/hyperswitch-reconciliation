@@ -45,6 +45,7 @@ pub enum DieselEntryLinkingStatus {
     #[default]
     Pending,
     Processed,
+    Void,
     FailedExpectedEntry,
     FailedInternalError,
     FailedNoTransformationConfigFound,

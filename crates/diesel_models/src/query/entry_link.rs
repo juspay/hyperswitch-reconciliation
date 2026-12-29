@@ -1,5 +1,6 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_enums::DieselEntryLinkFlowStatus;
+use common_types::flow::ListFlowEntryLinksFilters;
 use common_utils::chunking::chunked;
 use diesel::{debug_query, dsl::exists, pg::Pg, prelude::*};
 use error_stack::ResultExt;
@@ -20,6 +21,72 @@ use crate::{
 const ENTRY_LINK_BATCH_CHUNK_SIZE: usize = 1000;
 
 impl EntryLink {
+    pub async fn list_by_primary_ids_and_profile(
+        conn: &impl ReadConnection,
+        ids: &[String],
+        profile_id: &str,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Self>> {
+        let mut query = entry_link::table
+            .filter(entry_link::profile_id.eq(profile_id.to_owned()))
+            .select(entry_link::all_columns)
+            .filter(entry_link::id.eq_any(ids.to_vec()))
+            .into_boxed();
+
+        if let Some(limit) = limit {
+            query = query.limit(limit);
+        }
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!(
+                "Error while finding entry_link rows for profile_id: {profile_id} and ids: {ids:?}"
+            )
+        })
+    }
+
+    pub async fn list_by_profile_id_and_flow_filters(
+        conn: &impl ReadConnection,
+        profile_id: &str,
+        flow_filters: ListFlowEntryLinksFilters,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Self>> {
+        let mut query = entry_link::table
+            .filter(entry_link::profile_id.eq(profile_id.to_owned()))
+            .select(entry_link::all_columns)
+            .order((entry_link::created_at.asc(), entry_link::id.asc()))
+            .into_boxed();
+
+        if let Some(flow_status) = flow_filters.flow_status {
+            query = query.filter(entry_link::flow_status.eq_any(flow_status));
+        }
+
+        if let Some(link_config_id) = flow_filters.link_config_id {
+            query = query.filter(entry_link::link_config_id.eq(link_config_id));
+        }
+
+        if let Some(limit) = limit {
+            query = query.limit(limit);
+        }
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry_link::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| format!("Error while listing entry_link rows for profile_id: {profile_id}"))
+    }
+
     pub async fn list_linked_entries_by_entry_id_and_profile_id(
         conn: &impl ReadConnection,
         entry_id: &str,

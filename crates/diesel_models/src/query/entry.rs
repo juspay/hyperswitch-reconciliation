@@ -21,6 +21,7 @@ use crate::{
 use common_enums::{DieselEntryLinkingStatus, EntryStatus, SearchDuplicateStatus};
 use common_types::{
     entry::{EntryListFilters, EntryListSortField, ListEntriesFilters},
+    entry_linking::ListLinkingEntriesFilters,
     pagination::{CursorDirection, PaginationQuery},
 };
 
@@ -166,6 +167,72 @@ impl EntryNew {
 }
 
 impl Entry {
+    pub async fn list_by_primary_ids_and_profile(
+        conn: &impl ReadConnection,
+        ids: &[String],
+        profile_id: &str,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Self>> {
+        let mut query = entry::table
+            .inner_join(account::table.on(entry::account_id.eq(account::id)))
+            .filter(account::profile_id.eq(profile_id.to_owned()))
+            .select(entry::all_columns)
+            .filter(entry::id.eq_any(ids.to_vec()))
+            .into_boxed();
+
+        if let Some(limit) = limit {
+            query = query.limit(limit);
+        }
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| {
+            format!("Error while finding entry rows for profile_id: {profile_id} and ids: {ids:?}")
+        })
+    }
+
+    pub async fn list_by_profile_id_and_linking_filters(
+        conn: &impl ReadConnection,
+        profile_id: &str,
+        linking_filters: ListLinkingEntriesFilters,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Self>> {
+        let mut query = entry::table
+            .inner_join(account::table.on(entry::account_id.eq(account::id)))
+            .filter(account::profile_id.eq(profile_id.to_owned()))
+            .select(entry::all_columns)
+            .order((entry::created_at.asc(), entry::id.asc()))
+            .into_boxed();
+
+        if let Some(linking_status) = linking_filters.linking_status {
+            query = query.filter(entry::linking_status.eq_any(linking_status));
+        }
+
+        if let Some(account_id) = linking_filters.account_id {
+            query = query.filter(entry::account_id.eq(account_id));
+        }
+
+        if let Some(limit) = limit {
+            query = query.limit(limit);
+        }
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<entry::table, _, _>(
+            query.get_results_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::Filter,
+        )
+        .await
+        .change_context(DatabaseError::Others)
+        .attach_with(|| format!("Error while listing entry rows for profile_id: {profile_id}"))
+    }
+
     pub async fn update_by_id(
         conn: &impl WriteConnection,
         entry_id: &str,

@@ -2,8 +2,55 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
+    flow_processor::ApiListFlowEntryLinksFilters, linking_processor::ApiListLinkingEntriesFilters,
     staging_entry::ApiListStagingEntriesFilters, transaction::ApiTransactionAccountFilters,
 };
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct LinkingBulkOperationRequest {
+    pub action: LinkingBulkAction,
+    pub selection: LinkingBulkSelection,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "selection_type", rename_all = "snake_case")]
+pub enum LinkingBulkSelection {
+    Ids {
+        ids: Vec<String>,
+    },
+    Filters {
+        filters: ApiListLinkingEntriesFilters,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkingBulkAction {
+    Void { reason: Option<String> },
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct FlowBulkOperationRequest {
+    pub action: FlowBulkAction,
+    pub selection: FlowBulkSelection,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "selection_type", rename_all = "snake_case")]
+pub enum FlowBulkSelection {
+    Ids {
+        ids: Vec<String>,
+    },
+    Filters {
+        filters: ApiListFlowEntryLinksFilters,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowBulkAction {
+    Void { reason: Option<String> },
+}
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct StagingEntryBulkOperationRequest {

@@ -1,11 +1,49 @@
-use api_models::linking_processor::LinkingLaneResponse;
-use common_enums::LinkingProcessorStatus;
-use common_types::entry_linking::{LinkingProcessingErrorType, LinkingProcessingErrorTypeV1};
-
-use crate::domain::{
-    lane_processor::processor_settings::ProcessorStatus,
-    linking_processor::{lanes::LinkingLane, LinkingProcessingError},
+use api_models::linking_processor::{
+    ApiEntryLinkingStatus, ApiListLinkingEntriesFilters, LinkingLaneResponse,
 };
+use common_enums::{DieselEntryLinkingStatus, LinkingProcessorStatus};
+use common_types::entry_linking::{
+    status::DomainEntryLinkingStatus, LinkingProcessingErrorType, LinkingProcessingErrorTypeV1,
+    ListLinkingEntriesFilters,
+};
+
+use crate::{
+    domain::{
+        lane_processor::processor_settings::ProcessorStatus,
+        linking_processor::{lanes::LinkingLane, LinkingProcessingError},
+    },
+    types::transformers::ForeignFrom,
+};
+
+pub trait ApiEntryLinkingStatusExt {
+    fn to_domain_status(self) -> DomainEntryLinkingStatus;
+}
+
+impl ApiEntryLinkingStatusExt for ApiEntryLinkingStatus {
+    fn to_domain_status(self) -> DomainEntryLinkingStatus {
+        match self {
+            Self::Pending => DomainEntryLinkingStatus::Pending,
+            Self::Processed => DomainEntryLinkingStatus::Processed,
+            Self::Void => DomainEntryLinkingStatus::Void,
+            Self::Failed(data) => DomainEntryLinkingStatus::Failed(data),
+        }
+    }
+}
+
+impl ForeignFrom<ApiListLinkingEntriesFilters> for ListLinkingEntriesFilters {
+    fn foreign_from(value: ApiListLinkingEntriesFilters) -> Self {
+        Self {
+            linking_status: value.status.map(|statuses| {
+                statuses
+                    .into_iter()
+                    .map(ApiEntryLinkingStatus::to_domain_status)
+                    .map(DieselEntryLinkingStatus::from)
+                    .collect()
+            }),
+            account_id: value.account_id,
+        }
+    }
+}
 
 impl From<LinkingProcessorStatus> for ProcessorStatus {
     fn from(status: LinkingProcessorStatus) -> Self {
