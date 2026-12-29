@@ -5,7 +5,9 @@ use thiserror::Error;
 use api_models::errors::{ApiError, ApiErrorResponse as ApiErrorPayload};
 use common_utils::errors::ErrorSwitchFrom;
 
-use crate::types::ApplicationResponse;
+use crate::{
+    domain::lane_processor::processor_settings::ProcessorSettingsError, types::ApplicationResponse,
+};
 
 #[derive(Debug, Clone, Error)]
 pub enum FlowProcessorError {
@@ -22,10 +24,25 @@ pub enum FlowProcessorError {
         current_status: DomainEntryLinkFlowStatus,
         expected_statuses: Vec<DomainEntryLinkFlowStatus>,
     },
+
+    #[error("Invalid processor settings: {reason}")]
+    InvalidProcessorSettings { reason: String },
 }
 
 pub type FlowProcessorResult<T> = Result<T, Report<FlowProcessorError>>;
 pub type FlowProcessorResponse<T> = Result<ApplicationResponse<T>, Report<FlowProcessorError>>;
+
+impl ErrorSwitchFrom<ProcessorSettingsError> for FlowProcessorError {
+    fn switch_from(error: &ProcessorSettingsError) -> Self {
+        match error {
+            ProcessorSettingsError::TooManyActiveLanes => Self::InvalidProcessorSettings {
+                reason: error.to_string(),
+            },
+            ProcessorSettingsError::ProcessorNotAlive
+            | ProcessorSettingsError::StatusValueOutOfRange => Self::InternalServerError,
+        }
+    }
+}
 
 impl ErrorSwitchFrom<FlowProcessorError> for ApiErrorPayload {
     fn switch_from(error: &FlowProcessorError) -> Self {
@@ -41,6 +58,9 @@ impl ErrorSwitchFrom<FlowProcessorError> for ApiErrorPayload {
             }
             FlowProcessorError::InvalidEntryLinkFlowStatus { .. } => {
                 Self::BadRequest(ApiError::new("FP", 2202, error.to_string(), None))
+            }
+            FlowProcessorError::InvalidProcessorSettings { .. } => {
+                Self::BadRequest(ApiError::new("FP", 2203, error.to_string(), None))
             }
         }
     }

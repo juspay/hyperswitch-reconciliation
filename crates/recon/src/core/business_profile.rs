@@ -251,7 +251,7 @@ pub async fn get_flow_status(
     state: AppState,
     auth_context: AuthContext,
 ) -> BusinessProfileResult<FlowStatusResponse> {
-    let processor_status = *state.flow_processor_status.borrow();
+    let processor_status = state.flow_processor.settings().status.into();
     let count = state
         .store
         .count_flow_pending_entry_links_by_profile_id(&auth_context.profile_id)

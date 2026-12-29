@@ -1,6 +1,37 @@
+use api_models::flow_processor::FlowLaneResponse;
+use common_enums::FlowProcessorStatus;
 use common_types::flow::{FlowProcessingErrorType, FlowProcessingErrorTypeV1};
 
-use crate::domain::flow_processor::FlowProcessingError;
+use crate::domain::{
+    flow_processor::{lanes::FlowLane, FlowProcessingError},
+    lane_processor::processor_settings::ProcessorStatus,
+};
+
+impl From<FlowProcessorStatus> for ProcessorStatus {
+    fn from(status: FlowProcessorStatus) -> Self {
+        match status {
+            FlowProcessorStatus::Running => Self::Running,
+            FlowProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<ProcessorStatus> for FlowProcessorStatus {
+    fn from(status: ProcessorStatus) -> Self {
+        match status {
+            ProcessorStatus::Running => Self::Running,
+            ProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<FlowLane> for FlowLaneResponse {
+    fn from(lane: FlowLane) -> Self {
+        Self {
+            profile_id: lane.profile_id,
+        }
+    }
+}
 
 impl From<FlowProcessingError> for FlowProcessingErrorType {
     fn from(error: FlowProcessingError) -> Self {

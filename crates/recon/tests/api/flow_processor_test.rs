@@ -8,7 +8,7 @@ use api_models::{
     flow_processor::{FlowProcessorStatusResponse, FlowTriggerResponse},
     transaction::{DirectTransactionEntry, TransactionEntry, TransactionRequest},
 };
-use common_enums::{BalanceDirection, Currency, FlowProcessorStatus};
+use common_enums::{BalanceDirection, Currency, FlowProcessorStatus, ProcessorMode};
 use common_types::{
     flow::{
         status::{DomainEntryLinkFlowStatus, EntryLinkFlowFailureReason},
@@ -514,19 +514,58 @@ async fn flow_admin_routes_require_the_admin_key(
     }
 }
 
-#[actix_web::test]
-async fn the_flow_processor_starts_stopped() {
-    let app = TestApp::new().await;
-    let client = app.api_client();
-
+async fn flow_processor_status(client: &TestClient) -> FlowProcessorStatusResponse {
     let response = client
         .get("/flow_processor/status")
         .with_admin_key()
         .send()
         .await;
+    client.expect_success(response).await
+}
 
-    let status: FlowProcessorStatusResponse = client.expect_success(response).await;
+#[actix_web::test]
+async fn the_flow_processor_starts_stopped() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let status = flow_processor_status(&client).await;
     assert_eq!(status.status, FlowProcessorStatus::Stopped);
+    assert_eq!(status.processing_mode, ProcessorMode::Global);
+    assert_eq!(status.max_active_lanes, 1);
+    assert!(status.activity.lanes_being_worked.is_empty());
+    assert_eq!(status.activity.lanes_waiting, 0);
+    assert_eq!(status.activity.last_discovery_at, None);
+}
+
+#[actix_web::test]
+async fn flow_processor_accepts_partial_updates_and_rejects_excessive_concurrency() {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let update = |body: Value| {
+        client
+            .post("/flow_processor/status")
+            .with_admin_key()
+            .json(&body)
+            .send()
+    };
+
+    let response = update(json!({"processing_mode": "lanes", "max_active_lanes": 4})).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(update(json!({"status": "stopped"})).await.status(), 200);
+    let response = update(json!({"processing_mode": "global", "max_active_lanes": 65})).await;
+    assert_api_error(response, 400, "FP_2203").await;
+
+    let status = flow_processor_status(&client).await;
+    assert_eq!(status.status, FlowProcessorStatus::Stopped);
+    assert_eq!(status.processing_mode, ProcessorMode::Lanes);
+    assert_eq!(status.max_active_lanes, 4);
+    assert_eq!(
+        update(json!({"processing_mode": "global"})).await.status(),
+        200
+    );
+    assert_eq!(
+        flow_processor_status(&client).await.processing_mode,
+        ProcessorMode::Global
+    );
 }
 
 #[derive(Debug, Clone, Copy)]
