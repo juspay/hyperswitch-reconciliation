@@ -1,6 +1,41 @@
-use common_types::flow::{FlowProcessingErrorType, FlowProcessingErrorTypeV1};
+use api_models::flow_processor::{ApiEntryLinkFlowStatus, ApiListFlowEntryLinksFilters};
+use common_enums::DieselEntryLinkFlowStatus;
+use common_types::flow::{
+    status::DomainEntryLinkFlowStatus, FlowProcessingErrorType, FlowProcessingErrorTypeV1,
+    ListFlowEntryLinksFilters,
+};
 
-use crate::domain::flow_processor::FlowProcessingError;
+use crate::{domain::flow_processor::FlowProcessingError, types::transformers::ForeignFrom};
+
+pub trait ApiEntryLinkFlowStatusExt {
+    fn to_domain_statuses(self) -> Vec<DomainEntryLinkFlowStatus>;
+}
+
+impl ApiEntryLinkFlowStatusExt for ApiEntryLinkFlowStatus {
+    fn to_domain_statuses(self) -> Vec<DomainEntryLinkFlowStatus> {
+        match self {
+            Self::Pending => vec![DomainEntryLinkFlowStatus::Pending],
+            Self::Processed => vec![DomainEntryLinkFlowStatus::Processed],
+            Self::Void => vec![DomainEntryLinkFlowStatus::Void],
+            Self::Failed(data) => vec![DomainEntryLinkFlowStatus::Failed(data)],
+        }
+    }
+}
+
+impl ForeignFrom<ApiListFlowEntryLinksFilters> for ListFlowEntryLinksFilters {
+    fn foreign_from(value: ApiListFlowEntryLinksFilters) -> Self {
+        Self {
+            status: value.status.map(|statuses| {
+                statuses
+                    .into_iter()
+                    .flat_map(ApiEntryLinkFlowStatus::to_domain_statuses)
+                    .map(DieselEntryLinkFlowStatus::from)
+                    .collect()
+            }),
+            link_config_id: value.link_config_id,
+        }
+    }
+}
 
 impl From<FlowProcessingError> for FlowProcessingErrorType {
     fn from(error: FlowProcessingError) -> Self {

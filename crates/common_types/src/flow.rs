@@ -5,9 +5,15 @@ use diesel::{deserialize::FromSqlRow, expression::AsExpression, sql_types::Jsonb
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use status::{DomainEntryLinkFlowStatus, EntryLinkFlowFailureReason};
+use status::{DomainEntryLinkFlowStatus, EntryLinkFlowFailureData};
 
 pub mod status;
+
+#[derive(Debug, Clone)]
+pub struct ListFlowEntryLinksFilters {
+    pub status: Option<Vec<DieselEntryLinkFlowStatus>>,
+    pub link_config_id: Option<String>,
+}
 
 #[derive(
     Clone, Debug, Deserialize, Serialize, ToSchema, AsExpression, FromSqlRow, PartialEq, Eq,
@@ -105,6 +111,7 @@ pub enum EntryLinkFlowData {
 pub enum EntryLinkFlowDataV1 {
     Pending,
     Processed,
+    Void(FlowVoidData),
     Failed(FlowFailureData),
 }
 
@@ -121,15 +128,16 @@ impl From<&EntryLinkFlowDataV1> for DomainEntryLinkFlowStatus {
         match data {
             EntryLinkFlowDataV1::Pending => Self::Pending,
             EntryLinkFlowDataV1::Processed => Self::Processed,
+            EntryLinkFlowDataV1::Void(_) => Self::Void,
             EntryLinkFlowDataV1::Failed(FlowFailureData::V1(data)) => {
                 let FlowProcessingErrorType::V1(error_type) = &data.error_type;
                 Self::Failed(match error_type {
                     FlowProcessingErrorTypeV1::NoFlowConfigFound => {
-                        EntryLinkFlowFailureReason::NoFlowConfigFound
+                        EntryLinkFlowFailureData::NoFlowConfigFound
                     }
                     FlowProcessingErrorTypeV1::InternalError { .. }
                     | FlowProcessingErrorTypeV1::MaxFlowDepthExceeded => {
-                        EntryLinkFlowFailureReason::InternalError
+                        EntryLinkFlowFailureData::InternalError
                     }
                 })
             }
@@ -146,6 +154,18 @@ impl From<&EntryLinkFlowData> for DieselEntryLinkFlowStatus {
 common_utils::impl_to_sql_from_sql_json!(FlowConfigData);
 common_utils::impl_to_sql_from_sql_json!(FlowPayload);
 common_utils::impl_to_sql_from_sql_json!(EntryLinkFlowData);
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
+#[serde(tag = "void_data_version", rename_all = "snake_case")]
+pub enum FlowVoidData {
+    V1(FlowVoidDataV1),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
+pub struct FlowVoidDataV1 {
+    pub reason: Option<String>,
+    pub modified_by: Option<String>,
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
 #[serde(tag = "failure_data_version", rename_all = "snake_case")]

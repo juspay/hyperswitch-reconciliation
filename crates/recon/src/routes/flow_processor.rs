@@ -1,6 +1,12 @@
 use actix_web::{web, HttpRequest, Responder};
-use api_models::flow_processor::{
-    FlowProcessorStatusRequest, FlowProcessorStatusResponse, FlowTriggerResponse,
+use api_models::{
+    bulk_operations::{
+        BulkOperationResultItem, FlowBulkAction, FlowBulkOperationRequest, FlowBulkSelection,
+    },
+    flow_processor::{
+        ApiEntryLinkFlowStatus, ApiListFlowEntryLinksFilters, FlowProcessorStatusRequest,
+        FlowProcessorStatusResponse, FlowTriggerResponse, VoidFlowRequest,
+    },
 };
 use common_types::permissions::Permission;
 use utoipa::OpenApi;
@@ -17,8 +23,8 @@ use super::AppState;
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(get_processor_status, set_processor_status, enqueue_entry_link, process_entry_link),
-    components(schemas(FlowProcessorStatusResponse, FlowProcessorStatusRequest, FlowTriggerResponse)),
+    paths(get_processor_status, set_processor_status, enqueue_entry_link, process_entry_link, void_entry_link_flow, execute_flow_bulk_operations),
+    components(schemas(FlowProcessorStatusResponse, FlowProcessorStatusRequest, FlowTriggerResponse, VoidFlowRequest, FlowBulkOperationRequest, FlowBulkAction, FlowBulkSelection, ApiEntryLinkFlowStatus, ApiListFlowEntryLinksFilters, BulkOperationResultItem)),
     tags(
         (name = "Flow Processor", description = "Transaction flow processor controls and enqueue endpoints"),
     ),
@@ -98,6 +104,77 @@ pub async fn enqueue_entry_link(
         state,
         |state, auth| async move {
             core::flow_processor::enqueue_entry_link(state, path.into_inner(), auth).await
+        },
+    )
+    .await
+}
+
+#[utoipa::path(
+    put,
+    path = "/flow_processor/{entry_link_id}/void",
+    tag = "Flow Processor",
+    request_body = VoidFlowRequest,
+    params(("entry_link_id" = String, Path, description = "Physical entry-link ID")),
+    description = "Voids pending or failed flow processing without removing links or stored paths. The link remains an edge for other refreshes. Coordinate with processing: this operation does not cancel in-flight work.",
+    responses(
+        (status = 200, description = "Entry link flow processing voided"),
+        (status = 400, description = "Entry link flow processing is not voidable"),
+        (status = 401, description = "Unauthorized - Invalid or missing JWT token"),
+        (status = 403, description = "Forbidden - Missing transaction write permission"),
+        (status = 404, description = "Entry link not found or outside the authenticated profile"),
+        (status = 500, description = "Internal server error"),
+    ),
+    security(("Bearer" = [])),
+)]
+pub async fn void_entry_link_flow(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    req: web::Json<VoidFlowRequest>,
+    http_req: HttpRequest,
+) -> impl Responder {
+    api::server_wrap(
+        JwtAuth::basic(Permission::ProfileReconTransactionWrite),
+        &http_req,
+        state,
+        |state, auth| async move {
+            core::flow_processor::void_entry_link_flow(
+                state,
+                path.into_inner(),
+                req.into_inner(),
+                auth,
+            )
+            .await
+        },
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/flow_processor/bulk_operations",
+    tag = "Flow Processor",
+    request_body = FlowBulkOperationRequest,
+    description = "Voids flow processing selected by physical entry-link IDs or filters, including status and link config. At most 500 matching entry links, like staging-entry bulk operations; duplicates are processed once. Failed requires an explicit sub_status; pass multiple statuses to select multiple failure types. Coordinate with processing to avoid in-flight updates.",
+    responses(
+        (status = 200, description = "Per-entry-link bulk results", body = Vec<BulkOperationResultItem>),
+        (status = 400, description = "Bulk record limit exceeded"),
+        (status = 401, description = "Unauthorized - Invalid or missing JWT token"),
+        (status = 403, description = "Forbidden - Missing transaction write permission"),
+        (status = 500, description = "Internal server error"),
+    ),
+    security(("Bearer" = [])),
+)]
+pub async fn execute_flow_bulk_operations(
+    state: web::Data<AppState>,
+    req: web::Json<FlowBulkOperationRequest>,
+    http_req: HttpRequest,
+) -> impl Responder {
+    api::server_wrap(
+        JwtAuth::basic(Permission::ProfileReconTransactionWrite),
+        &http_req,
+        state,
+        |state, auth| async move {
+            core::bulk_operations::execute_flow_bulk_operation(state, req.into_inner(), auth).await
         },
     )
     .await

@@ -46,7 +46,9 @@ impl EntryLink {
         .await
         .change_context(DatabaseError::Others)
         .attach_with(|| {
-            format!("Error while finding entry_link rows for profile_id: {profile_id} and ids: {ids:?}")
+            format!(
+                "Error while finding entry_link rows for profile_id: {profile_id} and ids: {ids:?}"
+            )
         })
     }
 

@@ -56,6 +56,14 @@ For one pending entry link L with upstream transaction U:
 - **Keep processing serialized.** Walks and stored rows are read before the write transaction, without claims or locks, and `transaction_flow` has no unique constraint. Two links refreshing the same anchor at once can store duplicate paths, so don't run inline processing while the worker is running, and don't run two inline calls at once.
 - Inactive configs are skipped; their rows stay and stop growing. After reactivation, each later link's full refresh catches its anchors up.
 
+## Voiding Processing
+<!-- AI-UPDATED: 2026-12-29 - Terminal void and staging-style bulk selection -->
+- `PUT /flow_processor/{entry_link_id}/void` accepts `{ "reason": null }` (or a string), uses JWT `ProfileReconTransactionWrite`, and looks up the link within the JWT profile. Only Pending and Failed are voidable; Void cannot be enqueued or processed. Data uses `void_data_version: "v1"` with `reason` and auth-derived `modified_by`, inside the usual `data_version: "v1", status: "void"` payload.
+- `POST /flow_processor/bulk_operations` takes `action: {"void":{"reason":null}}` and either `selection: {"selection_type":"ids","ids":["<physical entry-link id>"]}` or `{"selection_type":"filters","filters":{"status":[{"status":"failed","sub_status":"no_flow_config_found"}],"link_config_id":"<link config>"}}`. Failed requires `sub_status`; pass multiple status objects to select multiple failure types. Filters target **flow-processing** status, not final/provisional link status. All reads are profile-scoped.
+- As with staging bulk operations, reject more than 500 fetched rows before writes, deduplicate found rows, and return per-item Success/Skipped/Failed results. Missing IDs are Failed; terminal rows are Skipped. The limit is not a cap on submitted missing IDs.
+- **Void skips a queue job, not an edge.** Existing links and stored paths remain unchanged; other links' full-anchor refreshes still read void links as graph edges. No SQL enum migration is needed because flow status is VARCHAR.
+- **Coordinate with processing and enqueue.** Existing ID-only update queries are retained, so in-flight work can overwrite Void. Stop and drain work before voiding; changing the processor setting alone does not acknowledge a drain.
+
 ## Failure Policy
 <!-- AI-UPDATED: 2026-12-07 - Flow failure paths -->
 
@@ -73,7 +81,7 @@ Flows follow linking's two failure paths.
 ## Storage and Migration Gotchas
 <!-- AI-UPDATED: 2026-12-09 - Flow tables and required entry-link flow columns -->
 - `entry_link.flow_status` and `flow_data` are NOT NULL. Migration `2026-12-03-120200` added them as nullable; migration `2026-12-09-120000` adds the constraint without writing any values, so it fails on a database where either column still holds NULL. New links start `pending` (`EntryLinkNew::new`). `EntryLinkUpdateInternal` keeps Option fields to mean "leave unchanged", not SQL NULL.
-- `flow_status` stores `pending`, `processed`, `failed_internal_error`, or `failed_no_flow_config_found` (`DieselEntryLinkFlowStatus`). `DomainEntryLinkFlowStatus` nests the failure reason, as linking's domain status does.
+- `flow_status` stores `pending`, `processed`, `void`, `failed_internal_error`, or `failed_no_flow_config_found` (`DieselEntryLinkFlowStatus`). `DomainEntryLinkFlowStatus` nests the failure reason, as linking's domain status does.
 - `idx_entry_link_flow_pending` on `entry_link (created_at, id) WHERE flow_status = 'pending'` serves the queue. `entry_link` already holds data, so the index has its own migration (`2026-12-07-120100`), which uses `CREATE INDEX CONCURRENTLY` and `run_in_transaction = false`. The new tables' indexes are in their create migrations.
 - `transaction_flow (anchor_transaction_id, flow_config_id)` serves the stored-path lookup, and `flow_config (profile_id)` serves config listing. The walks use existing indexes: `entry (logical_transaction_id, transaction_version)` and the `entry_link` per-entry indexes. Besides their primary keys, the flow tables have no unique constraints, and they have no foreign keys.
 - ID prefixes are `flow_cfg` and `txn_flow`.

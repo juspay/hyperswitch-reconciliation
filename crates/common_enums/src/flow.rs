@@ -45,6 +45,7 @@ pub enum DieselEntryLinkFlowStatus {
     #[default]
     Pending,
     Processed,
+    Void,
     FailedInternalError,
     FailedNoFlowConfigFound,
 }

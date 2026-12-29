@@ -11,12 +11,13 @@ use utoipa::ToSchema;
 pub enum DomainEntryLinkFlowStatus {
     Pending,
     Processed,
-    Failed(EntryLinkFlowFailureReason),
+    Void,
+    Failed(EntryLinkFlowFailureData),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, EnumIter, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum EntryLinkFlowFailureReason {
+pub enum EntryLinkFlowFailureData {
     InternalError,
     NoFlowConfigFound,
 }
@@ -26,9 +27,10 @@ impl From<DomainEntryLinkFlowStatus> for DieselEntryLinkFlowStatus {
         match value {
             DomainEntryLinkFlowStatus::Pending => Self::Pending,
             DomainEntryLinkFlowStatus::Processed => Self::Processed,
+            DomainEntryLinkFlowStatus::Void => Self::Void,
             DomainEntryLinkFlowStatus::Failed(reason) => match reason {
-                EntryLinkFlowFailureReason::InternalError => Self::FailedInternalError,
-                EntryLinkFlowFailureReason::NoFlowConfigFound => Self::FailedNoFlowConfigFound,
+                EntryLinkFlowFailureData::InternalError => Self::FailedInternalError,
+                EntryLinkFlowFailureData::NoFlowConfigFound => Self::FailedNoFlowConfigFound,
             },
         }
     }
@@ -39,11 +41,12 @@ impl From<DieselEntryLinkFlowStatus> for DomainEntryLinkFlowStatus {
         match value {
             DieselEntryLinkFlowStatus::Pending => Self::Pending,
             DieselEntryLinkFlowStatus::Processed => Self::Processed,
+            DieselEntryLinkFlowStatus::Void => Self::Void,
             DieselEntryLinkFlowStatus::FailedInternalError => {
-                Self::Failed(EntryLinkFlowFailureReason::InternalError)
+                Self::Failed(EntryLinkFlowFailureData::InternalError)
             }
             DieselEntryLinkFlowStatus::FailedNoFlowConfigFound => {
-                Self::Failed(EntryLinkFlowFailureReason::NoFlowConfigFound)
+                Self::Failed(EntryLinkFlowFailureData::NoFlowConfigFound)
             }
         }
     }
@@ -56,8 +59,15 @@ impl DomainEntryLinkFlowStatus {
 
     pub fn is_enqueuable(&self) -> bool {
         match self {
-            Self::Pending | Self::Processed => false,
+            Self::Pending | Self::Processed | Self::Void => false,
             Self::Failed(_) => true,
+        }
+    }
+
+    pub fn is_voidable(&self) -> bool {
+        match self {
+            Self::Pending | Self::Failed(_) => true,
+            Self::Processed | Self::Void => false,
         }
     }
 }

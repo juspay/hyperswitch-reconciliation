@@ -1,18 +1,24 @@
 use std::collections::HashMap;
 
 use api_models::{
-    bulk_operations::{BulkOperationResultItem, BulkResultStatus},
+    bulk_operations::{
+        BulkOperationResultItem, BulkResultStatus, FlowBulkAction, FlowBulkOperationRequest,
+        FlowBulkSelection,
+    },
     business_profile::{FlowStatusResponse, LinkingStatusResponse},
     entry::GetEntryResponse,
     entry_link::GetEntryLinkResponse,
     flow_config::{GetFlowConfigResponse, GetTransactionFlowResponse},
-    flow_processor::{FlowProcessorStatusResponse, FlowTriggerResponse},
+    flow_processor::{
+        ApiEntryLinkFlowStatus, ApiListFlowEntryLinksFilters, FlowProcessorStatusResponse,
+        FlowTriggerResponse, VoidFlowRequest,
+    },
     transaction::{DirectTransactionEntry, TransactionEntry, TransactionRequest},
 };
 use common_enums::{BalanceDirection, Currency, FlowProcessorStatus};
 use common_types::{
     flow::{
-        status::{DomainEntryLinkFlowStatus, EntryLinkFlowFailureReason},
+        status::{DomainEntryLinkFlowStatus, EntryLinkFlowFailureData},
         EntryLinkFlowData, EntryLinkFlowDataV1, FlowFailureData, FlowFailureDataV1,
         FlowProcessingErrorType, FlowProcessingErrorTypeV1,
     },
@@ -339,7 +345,7 @@ async fn assert_failed_without_flow_config(client: &TestClient, entry_link_id: &
     assert_flow_state(
         client,
         entry_link_id,
-        DomainEntryLinkFlowStatus::Failed(EntryLinkFlowFailureReason::NoFlowConfigFound),
+        DomainEntryLinkFlowStatus::Failed(EntryLinkFlowFailureData::NoFlowConfigFound),
         EntryLinkFlowDataV1::Failed(FlowFailureData::V1(FlowFailureDataV1 {
             error_type: FlowProcessingErrorType::V1(FlowProcessingErrorTypeV1::NoFlowConfigFound),
         })),
@@ -914,7 +920,9 @@ async fn void_flow_is_terminal_and_preserves_links_and_paths(
             client
                 .put(&format!("/flow_processor/{target}/void"))
                 .with_auth(auth)
-                .json(&json!({"reason": reason}))
+                .json(&VoidFlowRequest {
+                    reason: reason.map(str::to_owned),
+                })
                 .send()
                 .await,
             404,
@@ -926,7 +934,9 @@ async fn void_flow_is_terminal_and_preserves_links_and_paths(
         client
             .put(&format!("/flow_processor/{id}/void"))
             .with_auth(&token)
-            .json(&json!({"reason":reason}))
+            .json(&VoidFlowRequest {
+                reason: reason.map(str::to_owned)
+            })
             .send()
             .await
             .status(),
@@ -943,7 +953,6 @@ async fn void_flow_is_terminal_and_preserves_links_and_paths(
             "reason":reason, "modified_by":actor,
         })
     );
-    // Only processor state and its modification timestamp may change.
     let mut preserved = after.clone();
     for field in ["flow_status", "flow_data", "last_modified_at"] {
         preserved[field] = before[field].clone();
@@ -954,7 +963,9 @@ async fn void_flow_is_terminal_and_preserves_links_and_paths(
             client
                 .put(&format!("/flow_processor/{target}/void"))
                 .with_auth(&token)
-                .json(&json!({"reason":"overwrite"}))
+                .json(&VoidFlowRequest {
+                    reason: Some("overwrite".to_owned()),
+                })
                 .send()
                 .await,
             400,
@@ -1005,9 +1016,17 @@ async fn void_flow_bulk_deduplicates_and_isolates_partial_results() {
     let paths_before = graph.stored_flows(&config).await;
     assert_eq!(paths_before.len(), 1);
     let (_, _, other_token) = client.bootstrap("Foreign flow", "Foreign profile").await;
-    let response = client.post("/flow_processor/bulk_operations").with_auth(&other_token)
-        .json(&json!({"action":{"void":{"reason":null}}, "selection":{"selection_type":"ids", "ids":[pending, "elink_unknown"]}}))
-        .send().await;
+    let response = client
+        .post("/flow_processor/bulk_operations")
+        .with_auth(&other_token)
+        .json(&FlowBulkOperationRequest {
+            action: FlowBulkAction::Void { reason: None },
+            selection: FlowBulkSelection::Ids {
+                ids: vec![pending.clone(), "elink_unknown".to_owned()],
+            },
+        })
+        .send()
+        .await;
     assert_eq!(response.status(), 200);
     let foreign: Vec<BulkOperationResultItem> = client.expect_success(response).await;
     assert_eq!(foreign.len(), 2);
@@ -1020,9 +1039,23 @@ async fn void_flow_bulk_deduplicates_and_isolates_partial_results() {
     ));
     assert_eq!(foreign[0].status, foreign[1].status);
 
-    let response = client.post("/flow_processor/bulk_operations").with_auth(&token)
-        .json(&json!({"action":{"void":{"reason":null}}, "selection":{"selection_type":"ids", "ids":[pending, failed, processed, pending, "elink_unknown"]}}))
-        .send().await;
+    let response = client
+        .post("/flow_processor/bulk_operations")
+        .with_auth(&token)
+        .json(&FlowBulkOperationRequest {
+            action: FlowBulkAction::Void { reason: None },
+            selection: FlowBulkSelection::Ids {
+                ids: vec![
+                    pending.clone(),
+                    failed.clone(),
+                    processed.clone(),
+                    pending.clone(),
+                    "elink_unknown".to_owned(),
+                ],
+            },
+        })
+        .send()
+        .await;
     assert_eq!(response.status(), 200);
     let results: Vec<BulkOperationResultItem> = client.expect_success(response).await;
     assert_eq!(results.len(), 4);
@@ -1064,10 +1097,19 @@ async fn void_flow_bulk_deduplicates_and_isolates_partial_results() {
     assert_processed(&client, &processed).await;
     assert_eq!(graph.stored_flows(&config).await, paths_before);
 
-    // More than 500 raw IDs is valid when there is just one unique ID; Void is skipped.
-    let response = client.post("/flow_processor/bulk_operations").with_auth(&token)
-        .json(&json!({"action":{"void":{"reason":"overwrite"}}, "selection":{"selection_type":"ids", "ids":vec![pending.clone(); 501]}}))
-        .send().await;
+    let response = client
+        .post("/flow_processor/bulk_operations")
+        .with_auth(&token)
+        .json(&FlowBulkOperationRequest {
+            action: FlowBulkAction::Void {
+                reason: Some("overwrite".to_owned()),
+            },
+            selection: FlowBulkSelection::Ids {
+                ids: vec![pending.clone(); 501],
+            },
+        })
+        .send()
+        .await;
     assert_eq!(response.status(), 200);
     let repeated: Vec<BulkOperationResultItem> = client.expect_success(response).await;
     assert_eq!(repeated.len(), 1);
@@ -1078,8 +1120,106 @@ async fn void_flow_bulk_deduplicates_and_isolates_partial_results() {
         serde_json::to_value(get_entry_link(&client, &pending).await.flow_data).unwrap()["reason"],
         Value::Null
     );
-    let response = client.post("/flow_processor/bulk_operations").with_auth(&token)
-        .json(&json!({"action":{"void":{"reason":null}}, "selection":{"selection_type":"ids", "ids":(0..501).map(|i| format!("elink_missing_{i}")).collect::<Vec<_>>()}}))
-        .send().await;
-    assert_eq!(response.status(), 400);
+    let response = client
+        .post("/flow_processor/bulk_operations")
+        .with_auth(&token)
+        .json(&FlowBulkOperationRequest {
+            action: FlowBulkAction::Void { reason: None },
+            selection: FlowBulkSelection::Ids {
+                ids: (0..501)
+                    .map(|i| format!("elink_missing_{i}"))
+                    .collect::<Vec<_>>(),
+            },
+        })
+        .send()
+        .await;
+    assert_eq!(response.status(), 200);
+    let missing: Vec<BulkOperationResultItem> = client.expect_success(response).await;
+    assert_eq!(missing.len(), 501);
+    assert!(missing.iter().all(|item| matches!(
+        &item.status,
+        BulkResultStatus::Failed {
+            logical_id: None,
+            ..
+        }
+    )));
+}
+
+#[rstest]
+#[case::pending(ApiEntryLinkFlowStatus::Pending)]
+#[case::specific_failure(ApiEntryLinkFlowStatus::Failed(
+    EntryLinkFlowFailureData::NoFlowConfigFound
+))]
+#[actix_web::test]
+async fn void_flow_bulk_filters_status_link_config_and_profile(
+    #[case] status: ApiEntryLinkFlowStatus,
+) {
+    let app = TestApp::new().await;
+    let client = app.api_client();
+    let (merchant_id, profile_id, token) = client.bootstrap("Filter flow", "Filter profile").await;
+    let setup = setup_flows(&client, &token, &merchant_id, &profile_id).await;
+    let edges = [("p1", "s1"), ("p2", "s2"), ("p3", "s3"), ("s1", "b1")];
+    let mut graph = FlowGraph::new(&client, &token, &setup, &edges);
+    graph.add(&["p1", "s1", "p2", "s2", "p3", "s3", "b1"]).await;
+    let pending = graph.link_id(edges[0]).await;
+    let failed = graph.link_id(edges[1]).await;
+    let processed = graph.link_id(edges[2]).await;
+    let other_config = graph.link_id(edges[3]).await;
+    process_link_failure(&client, &failed, NO_FLOW_CONFIG_FOUND).await;
+    let config = create_flow_config(&client, &token, &setup.payment_flow_request()).await;
+    process_link_success(&client, &processed).await;
+    let paths_before = graph.stored_flows(&config).await;
+    let payload = FlowBulkOperationRequest {
+        action: FlowBulkAction::Void { reason: None },
+        selection: FlowBulkSelection::Filters {
+            filters: ApiListFlowEntryLinksFilters {
+                status: Some(vec![status.clone()]),
+                link_config_id: Some(setup.payment_link_config_id.clone()),
+            },
+        },
+    };
+    let (_, _, other_token) = client.bootstrap("Foreign filter", "Foreign profile").await;
+    let response = client
+        .post("/flow_processor/bulk_operations")
+        .with_auth(&other_token)
+        .json(&payload)
+        .send()
+        .await;
+    assert_eq!(response.status(), 200);
+    let foreign: Vec<BulkOperationResultItem> = client.expect_success(response).await;
+    assert!(foreign.is_empty());
+
+    let response = client
+        .post("/flow_processor/bulk_operations")
+        .with_auth(&token)
+        .json(&payload)
+        .send()
+        .await;
+    assert_eq!(response.status(), 200);
+    let results: Vec<BulkOperationResultItem> = client.expect_success(response).await;
+    let selected = if matches!(status, ApiEntryLinkFlowStatus::Pending) {
+        &pending
+    } else {
+        &failed
+    };
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].primary_id, *selected);
+    assert_eq!(
+        results[0].status,
+        BulkResultStatus::Success {
+            logical_id: selected.clone()
+        }
+    );
+    assert_eq!(
+        get_entry_link(&client, selected).await.flow_status,
+        DomainEntryLinkFlowStatus::Void
+    );
+    if matches!(status, ApiEntryLinkFlowStatus::Pending) {
+        assert_failed_without_flow_config(&client, &failed).await;
+    } else {
+        assert_pending(&client, &pending).await;
+    }
+    assert_pending(&client, &other_config).await;
+    assert_processed(&client, &processed).await;
+    assert_eq!(graph.stored_flows(&config).await, paths_before);
 }

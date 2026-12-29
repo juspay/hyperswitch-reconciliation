@@ -386,6 +386,14 @@ impl LinkingProcessor {
                     .route(web::post().to(linking_processor::set_processor_status)),
             )
             .service(
+                web::resource("/bulk_operations")
+                    .route(web::post().to(linking_processor::execute_linking_bulk_operations)),
+            )
+            .service(
+                web::resource("/{entry_id}/void")
+                    .route(web::put().to(linking_processor::void_entry_linking)),
+            )
+            .service(
                 web::resource("/{entry_id}/enqueue")
                     .route(web::post().to(linking_processor::enqueue_entry)),
             )
@@ -406,6 +414,14 @@ impl FlowProcessor {
                 web::resource("/status")
                     .route(web::get().to(flow_processor::get_processor_status))
                     .route(web::post().to(flow_processor::set_processor_status)),
+            )
+            .service(
+                web::resource("/bulk_operations")
+                    .route(web::post().to(flow_processor::execute_flow_bulk_operations)),
+            )
+            .service(
+                web::resource("/{entry_link_id}/void")
+                    .route(web::put().to(flow_processor::void_entry_link_flow)),
             )
             .service(
                 web::resource("/{entry_link_id}/enqueue")
