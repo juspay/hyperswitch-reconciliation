@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use common_types::{
     entry::{EntryListFilters, EntryListSortField, ListEntriesFilters},
+    entry_linking::ListLinkingEntriesFilters,
     pagination::PaginationQuery,
 };
 use diesel_models::{
@@ -12,6 +13,20 @@ use crate::Store;
 
 #[async_trait]
 pub trait EntryReadInterface {
+    async fn list_entries_by_primary_ids_and_profile(
+        &self,
+        ids: &[String],
+        profile_id: &str,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Entry>>;
+
+    async fn list_linking_entries_by_profile_id(
+        &self,
+        profile_id: &str,
+        filters: ListLinkingEntriesFilters,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Entry>>;
+
     async fn find_entry_by_id(&self, entry_id: &str) -> StorageResult<Entry>;
 
     async fn list_entries_by_account_id(
@@ -73,6 +88,26 @@ pub trait EntryWriteInterface {
 
 #[async_trait]
 impl EntryReadInterface for Store {
+    async fn list_entries_by_primary_ids_and_profile(
+        &self,
+        ids: &[String],
+        profile_id: &str,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Entry>> {
+        let conn = self.read_conn().await?;
+        Entry::list_by_primary_ids_and_profile(&conn, ids, profile_id, limit).await
+    }
+
+    async fn list_linking_entries_by_profile_id(
+        &self,
+        profile_id: &str,
+        filters: ListLinkingEntriesFilters,
+        limit: Option<i64>,
+    ) -> StorageResult<Vec<Entry>> {
+        let conn = self.read_conn().await?;
+        Entry::list_linking_by_profile_id(&conn, profile_id, filters, limit).await
+    }
+
     async fn find_entry_by_id(&self, entry_id: &str) -> StorageResult<Entry> {
         let conn = self.read_conn().await?;
         Entry::find_by_entry_id(&conn, entry_id.to_string()).await
