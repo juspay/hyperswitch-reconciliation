@@ -4,11 +4,14 @@ use actix_web::Scope;
 use tokio::sync::watch;
 use utoipa_swagger_ui::SwaggerUi;
 
-use common_enums::{FlowProcessorStatus, LinkingProcessorStatus};
+use common_enums::FlowProcessorStatus;
 use recon_interfaces::secrets_interface::secret_state::RawSecret;
 
 use crate::config::{Config, IngestionServiceConfig};
-use crate::domain::recon_engine::processor_settings::ReconProcessorHandle;
+use crate::domain::{
+    lane_processor::processor_settings::ProcessorHandle, linking_processor::lanes::LinkingLane,
+    recon_engine::lanes::ReconLane,
+};
 use crate::openapi::create_openapi;
 use crate::routes::{api_key, search_entry_key, search_expectation, search_group};
 use common_utils::api_key::ApiKeyHashKey;
@@ -40,8 +43,8 @@ pub struct AppState {
     pub file_storage: FileStorageHandler,
     pub faas: FaasHandler,
     pub ingestion: IngestionState,
-    pub recon_processor: ReconProcessorHandle,
-    pub linking_processor_status: watch::Sender<LinkingProcessorStatus>,
+    pub recon_processor: ProcessorHandle<ReconLane>,
+    pub linking_processor: ProcessorHandle<LinkingLane>,
     pub flow_processor_status: watch::Sender<FlowProcessorStatus>,
     pub encryption_client: ApplicationEncryptionClient,
     pub user_client: external_services::UserClient,

@@ -4,7 +4,10 @@ use thiserror::Error;
 use api_models::errors::{ApiError, ApiErrorResponse as ApiErrorPayload};
 use common_utils::errors::ErrorSwitchFrom;
 
-use crate::{errors::ReconAppError, types::ApplicationResponse};
+use crate::{
+    domain::lane_processor::processor_settings::ProcessorSettingsError, errors::ReconAppError,
+    types::ApplicationResponse,
+};
 
 #[derive(Debug, Clone, Error)]
 pub enum ReconEngineError {
@@ -55,6 +58,18 @@ impl From<ReconEngineError> for ReconAppError {
             ReconEngineError::InvalidProcessorSettings { reason } => {
                 Self::ValidationError(format!("Invalid processor settings: {reason}"))
             }
+        }
+    }
+}
+
+impl ErrorSwitchFrom<ProcessorSettingsError> for ReconEngineError {
+    fn switch_from(error: &ProcessorSettingsError) -> Self {
+        match error {
+            ProcessorSettingsError::TooManyActiveLanes => Self::InvalidProcessorSettings {
+                reason: error.to_string(),
+            },
+            ProcessorSettingsError::ProcessorNotAlive
+            | ProcessorSettingsError::StatusValueOutOfRange => Self::InternalServerError,
         }
     }
 }

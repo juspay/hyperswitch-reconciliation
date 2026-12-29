@@ -202,7 +202,7 @@ pub async fn get_recon_status(
     state: AppState,
     auth_context: AuthContext,
 ) -> BusinessProfileResult<ReconStatusResponse> {
-    let processor_status = state.recon_processor.settings().status;
+    let processor_status = state.recon_processor.settings().status.into();
 
     let count = state
         .store
@@ -222,7 +222,7 @@ pub async fn get_linking_status(
     state: AppState,
     auth_context: AuthContext,
 ) -> BusinessProfileResult<LinkingStatusResponse> {
-    let processor_status = *state.linking_processor_status.borrow();
+    let processor_status = state.linking_processor.settings().status.into();
 
     let account_ids = state
         .store
