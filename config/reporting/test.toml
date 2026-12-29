@@ -15,9 +15,24 @@ format = "json"
 [secrets_management]
 secrets_manager = "no_encryption"
 
+[auth]
+jwt_secret = "test_secret_key_12345678901234567890"
+
 [database]
 username = "postgres"
 password = "postgres"
 host = "localhost"
 port = 5432
 dbname = "recon_test"
+
+[scheduler]
+scheduler_backend = "noop"
+
+[application_encryption]
+encryption_mode = "local_encryption"
+
+[application_encryption.local_encryption]
+master_key = "IL8Pv59knVPvLme7p2Kxkkb3qv+drXhD3rzgkQ/qVoo="
+
+[user_client]
+client_mode = "mock_user_client"

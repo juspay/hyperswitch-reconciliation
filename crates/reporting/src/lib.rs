@@ -7,6 +7,7 @@ use actix_web::{
     middleware::ErrorHandlers,
     web, App,
 };
+use external_services::scheduler::SchedulerHandler;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
 use storage_impl::Store;
 use tracing_actix_web::TracingLogger;
@@ -67,9 +68,24 @@ pub async fn initialize_server(
         .await
         .map_err(|e| format!("Failed to create database store: {e:?}"))?;
 
+    let scheduler = SchedulerHandler::from_config(config.scheduler.get_inner())
+        .map_err(|e| format!("Failed to create scheduler client: {e:?}"))?;
+
+    let encryption_client = config
+        .application_encryption
+        .get_inner()
+        .get_encryption_client()
+        .await
+        .map_err(|e| format!("Failed to initialize application encryption client: {e:?}"))?;
+
+    let user_client = config.user_client.get_inner().get_user_client();
+
     let state = AppState {
         config: config.clone(),
         store,
+        scheduler,
+        encryption_client,
+        user_client,
     };
 
     let listener = std::net::TcpListener::bind((config.server.host.as_str(), config.server.port))

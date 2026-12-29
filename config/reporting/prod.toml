@@ -22,6 +22,9 @@ region = "us-east-1"
 vault_crypto_endpoint = "https://example-crypto.kms.ap-hyderabad-1.oci.oraclecloud.com"
 key_id = "ocid1.key.oc1.ap-hyderabad-1.example"
 
+[auth]
+jwt_secret = "${JWT_SECRET}"
+
 [database]
 username = "recon_prod_user"
 # Use environment variable for now, encrypt with KMS for actual deployment
@@ -29,3 +32,31 @@ password = "${DB_PASSWORD}"
 host = "recon-prod-db.cluster-xxxxx.us-east-1.rds.amazonaws.com"
 port = 5432
 dbname = "recon_production"
+
+[scheduler]
+scheduler_backend = "invokr"
+
+[scheduler.invokr]
+base_url = "https://invokr.example.com"
+api_token = "${INVOKR_API_TOKEN}"
+org_id = "${INVOKR_ORG_ID}"
+workspace_id = "${INVOKR_WORKSPACE_ID}"
+request_timeout_secs = 30
+
+[application_encryption]
+encryption_mode = "key_manager"
+
+[application_encryption.key_manager]
+enabled = true
+url = "https://keymanager.keymanager.svc.cluster.local"
+cert = ""
+ca = ""
+
+[user_client]
+client_mode = "hyperswitch"
+
+[user_client.hyperswitch_config]
+base_url = "${HYPERSWITCH_CLIENT_BASE_URL}"
+internal_api_key = "${HYPERSWITCH_CLIENT_INTERNAL_API_KEY}"
+request_timeout_secs = 30
+client_idle_timeout = 90

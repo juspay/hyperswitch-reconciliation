@@ -1,6 +1,7 @@
 use actix_web::{http::StatusCode, ResponseError};
 use api_models::errors::{ApiError, ApiErrorResponse as ApiErrorPayload};
 use common_utils::errors::{ErrorSwitch, ErrorSwitchFrom};
+use external_services::user::types::error::UserClientError;
 use thiserror::Error;
 
 /// Error codes use the `RS` prefix so they can't be confused with recon's `RE` codes.
@@ -16,6 +17,12 @@ pub enum ReportingAppError {
     InvalidHttpMethod,
     #[error("{0}")]
     ValidationError(String),
+    #[error("Authentication required")]
+    Unauthorized,
+    #[error("Invalid or expired token")]
+    InvalidToken,
+    #[error("Not authorized to access this resource")]
+    Forbidden,
 }
 
 impl ErrorSwitchFrom<ReportingAppError> for ApiErrorPayload {
@@ -42,6 +49,34 @@ impl ErrorSwitchFrom<ReportingAppError> for ApiErrorPayload {
             ReportingAppError::ValidationError(message) => {
                 Self::BadRequest(ApiError::new(ERROR_PREFIX, 4, message, None))
             }
+            ReportingAppError::Unauthorized => Self::Unauthorized(ApiError::new(
+                ERROR_PREFIX,
+                5,
+                "Authentication required",
+                None,
+            )),
+            ReportingAppError::InvalidToken => Self::Unauthorized(ApiError::new(
+                ERROR_PREFIX,
+                6,
+                "Invalid or expired token",
+                None,
+            )),
+            ReportingAppError::Forbidden => Self::ForbiddenCommonResource(ApiError::new(
+                ERROR_PREFIX,
+                7,
+                "Not authorized to access this resource",
+                None,
+            )),
+        }
+    }
+}
+
+impl ErrorSwitchFrom<UserClientError> for ReportingAppError {
+    fn switch_from(error: &UserClientError) -> Self {
+        match error {
+            UserClientError::Unauthorized => Self::InvalidToken,
+            UserClientError::Forbidden => Self::Forbidden,
+            UserClientError::InternalServerError => Self::InternalServerError,
         }
     }
 }
