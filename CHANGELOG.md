@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.29.1
+
+### Features
+
+- **processors:** Add single and bulk void operations for linking and flow ([#93](https://github.com/juspay/hyperswitch-reconciliation/pull/93)) ([`bd97fa2`](https://github.com/juspay/hyperswitch-reconciliation/commit/bd97fa2398dc6a03c4dff3d7ff4bfc8ef5d6fb2e))
+
+**Full Changelog:** [`2026.12.29.0...2026.12.29.1`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.29.0...2026.12.29.1)
+
+- - -
+
 ## 2026.12.29.0
 
 ### Features
