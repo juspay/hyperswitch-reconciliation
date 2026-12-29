@@ -2,6 +2,8 @@ use common_enums::LinkingProcessorStatus;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::lane_processor::{ProcessorStatusRequest, ProcessorStatusResponse};
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkingTriggerResponse {
@@ -9,12 +11,12 @@ pub enum LinkingTriggerResponse {
     Failure(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct LinkingProcessorStatusResponse {
-    pub status: LinkingProcessorStatus,
-}
+pub type LinkingProcessorStatusRequest = ProcessorStatusRequest<LinkingProcessorStatus>;
+
+pub type LinkingProcessorStatusResponse =
+    ProcessorStatusResponse<LinkingProcessorStatus, LinkingLaneResponse>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct LinkingProcessorStatusRequest {
-    pub status: LinkingProcessorStatus,
+pub struct LinkingLaneResponse {
+    pub account_id: String,
 }

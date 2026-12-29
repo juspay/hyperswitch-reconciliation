@@ -1191,7 +1191,7 @@ pub enum ReconProcessorStatus {
 )]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
-pub enum ReconProcessingMode {
+pub enum ProcessorMode {
     #[default]
     Global,
     Lanes,

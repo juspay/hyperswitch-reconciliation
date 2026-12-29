@@ -11,6 +11,7 @@ pub mod flow_config;
 pub mod flow_processor;
 pub mod health;
 pub mod ingestion;
+pub mod lane_processor;
 pub mod link_config;
 pub mod linking_processor;
 pub mod merchant_account;
