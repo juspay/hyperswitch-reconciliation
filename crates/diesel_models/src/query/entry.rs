@@ -566,7 +566,7 @@ impl Entry {
     ) -> StorageResult<Option<Self>> {
         let query = dsl::entry
             .filter(dsl::linking_status.eq(DieselEntryLinkingStatus::Pending))
-            .order((dsl::created_at.asc(), dsl::id.asc()))
+            .order(dsl::created_at.asc())
             .limit(1);
 
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());

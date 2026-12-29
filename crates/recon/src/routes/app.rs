@@ -1,16 +1,14 @@
 use actix_multipart::form::MultipartFormConfig;
 use actix_web::web;
 use actix_web::Scope;
-use tokio::sync::watch;
 use utoipa_swagger_ui::SwaggerUi;
 
-use common_enums::FlowProcessorStatus;
 use recon_interfaces::secrets_interface::secret_state::RawSecret;
 
 use crate::config::{Config, IngestionServiceConfig};
 use crate::domain::{
-    lane_processor::processor_settings::ProcessorHandle, linking_processor::lanes::LinkingLane,
-    recon_engine::lanes::ReconLane,
+    flow_processor::lanes::FlowLane, lane_processor::processor_settings::ProcessorHandle,
+    linking_processor::lanes::LinkingLane, recon_engine::lanes::ReconLane,
 };
 use crate::openapi::create_openapi;
 use crate::routes::{api_key, search_entry_key, search_expectation, search_group};
@@ -47,7 +45,7 @@ pub struct AppState {
     pub ingestion: IngestionState,
     pub recon_processor: ProcessorHandle<ReconLane>,
     pub linking_processor: ProcessorHandle<LinkingLane>,
-    pub flow_processor_status: watch::Sender<FlowProcessorStatus>,
+    pub flow_processor: ProcessorHandle<FlowLane>,
     pub encryption_client: ApplicationEncryptionClient,
     pub user_client: external_services::UserClient,
     pub api_key_hash_key: ApiKeyHashKey,

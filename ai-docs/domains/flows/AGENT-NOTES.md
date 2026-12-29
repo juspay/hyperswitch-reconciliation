@@ -52,8 +52,10 @@ For one pending entry link L with upstream transaction U:
 - Admin endpoints (`AdminApiAuth`), like linking's: `GET`/`POST /flow_processor/status`, and `POST /flow_processor/{entry_link_id}/process`, which runs one `pending` link inline without a profile check. Any other status returns 400 `FP_2202`; an unknown link returns 404 `FP_2201`. A recorded failure is HTTP 200 with `{"failure":"<reason>"}`; success is `"success"`.
 - Admin reads (`AdminApiAuth`), for operators and the integration tests; no user-facing API exposes either. `GET /entry_link/{entry_link_id}` returns the link, including its `flow_status` and `flow_data` (404 `EL_2401` if unknown). `GET /flow_configs/{flow_config_id}/transaction_flows` lists the config's stored paths by `(created_at, id)`, each as `transaction_ids` starting at the anchor, and returns `[]` for an unknown config; no index leads with `flow_config_id`.
 - `POST /flow_processor/{entry_link_id}/enqueue` uses JWT `ProfileReconTransactionWrite`. It finds the link within the JWT profile and resets only failed links to `pending`. Enqueue `no_flow_config_found` links after creating or activating a config that lists their link config.
-- The worker takes one link at a time, ordered by `(created_at, id)`, and sleeps 5s when the queue is empty or the queue query fails.
-- **Keep processing serialized.** Walks and stored rows are read before the write transaction, without claims or locks, and `transaction_flow` has no unique constraint. Two links refreshing the same anchor at once can store duplicate paths, so don't run inline processing while the worker is running, and don't run two inline calls at once.
+- The shared lane processor starts stopped in `global` mode with `max_active_lanes = 1`. Global mode takes one pending link at a time in ascending `created_at` order and pauses for 5 seconds by default after an empty or failed lookup. A settings change wakes the worker.
+- To process up to four profiles concurrently, POST `{"status":"running","processing_mode":"lanes","max_active_lanes":4}` to `/flow_processor/status`. POST accepts partial updates, rejects unknown fields, and returns 400 `FP_2203` for lane limits above 64. GET includes the settings and activity, with active lanes identified by `profile_id`, the waiting count and last discovery time.
+- In `lanes` mode, discovery checks each business profile for pending links with `EXISTS`. Each turn processes one link at a time in ascending `created_at` order. In both modes, ties can go in either order because every link refreshes its anchors in full. The default discovery interval and turn budget are 5 seconds each, with a 1 second minimum gap between discoveries.
+- **Keep processing serialized within a profile.** Config selection is profile-scoped and stored paths are scoped by config and anchor. Walks and stored rows are read before the write transaction, without claims or locks, and `transaction_flow` has no unique constraint. Two links refreshing the same anchor concurrently can store duplicate paths. Only one worker instance should run. Inline processing bypasses the scheduler, so avoid overlapping it with the worker or another inline call for the same profile.
 - Inactive configs are skipped; their rows stay and stop growing. After reactivation, each later link's full refresh catches its anchors up.
 
 ## Failure Policy
@@ -64,7 +66,7 @@ Flows follow linking's two failure paths.
 | Failure path | Entry link state and queue behavior |
 |---|---|
 | `process_flow_or_fail!` / `process_flow_error_context` | Logs the error, stores `failed_<reason>` and `flow_data`, returns `Failure(reason)`; the queue moves on |
-| Direct `FlowProcessorError` | Stays `pending`; the worker retries it immediately, and the links behind it wait |
+| Direct `FlowProcessorError` | Stays `pending`. Global mode retries immediately. In lanes mode the turn ends and the profile can return on the next discovery while other profiles continue. |
 
 - Recorded failures cover config selection, the walks, the depth limit, and the commit. Database errors are stored as `internal_error`.
 - Failures that propagate directly: the confirmation-entry lookup, and storing the failure itself.
@@ -74,7 +76,8 @@ Flows follow linking's two failure paths.
 <!-- AI-UPDATED: 2026-12-09 - Flow tables and required entry-link flow columns -->
 - `entry_link.flow_status` and `flow_data` are NOT NULL. Migration `2026-12-03-120200` added them as nullable; migration `2026-12-09-120000` adds the constraint without writing any values, so it fails on a database where either column still holds NULL. New links start `pending` (`EntryLinkNew::new`). `EntryLinkUpdateInternal` keeps Option fields to mean "leave unchanged", not SQL NULL.
 - `flow_status` stores `pending`, `processed`, `failed_internal_error`, or `failed_no_flow_config_found` (`DieselEntryLinkFlowStatus`). `DomainEntryLinkFlowStatus` nests the failure reason, as linking's domain status does.
-- `idx_entry_link_flow_pending` on `entry_link (created_at, id) WHERE flow_status = 'pending'` serves the queue. `entry_link` already holds data, so the index has its own migration (`2026-12-07-120100`), which uses `CREATE INDEX CONCURRENTLY` and `run_in_transaction = false`. The new tables' indexes are in their create migrations.
+- The global queue orders by `created_at` using the leading column of the existing `idx_entry_link_flow_pending` index on `entry_link (created_at, id) WHERE flow_status = 'pending'`.
+- `idx_entry_link_flow_pending_lane` on `entry_link (profile_id, created_at) WHERE flow_status = 'pending'` supports discovery and per-profile lookups. Apply the concurrent index migration before enabling lanes.
 - `transaction_flow (anchor_transaction_id, flow_config_id)` serves the stored-path lookup, and `flow_config (profile_id)` serves config listing. The walks use existing indexes: `entry (logical_transaction_id, transaction_version)` and the `entry_link` per-entry indexes. Besides their primary keys, the flow tables have no unique constraints, and they have no foreign keys.
 - ID prefixes are `flow_cfg` and `txn_flow`.
 
@@ -85,7 +88,8 @@ Paths are relative to the repository root.
 - `crates/recon/src/domain/flow_processor.rs`: pipeline, `MAX_FLOW_DEPTH`, failure recording, context types, `EntryLinkProcessor` trait.
 - `crates/recon/src/domain/flow_processor/flow_orchestration.rs`: active config selection.
 - `crates/recon/src/domain/flow_processor/implementations.rs`: anchor search, downstream walk, and the atomic commit. `implementations/flow_paths.rs` lists paths and diffs them against stored rows (unit-tested).
-- `crates/recon/src/core/flow_processor.rs` and `crates/recon/src/routes/flow_processor.rs`: worker loop, admin status and inline processing, JWT enqueue.
+- `crates/recon/src/domain/flow_processor/lanes.rs` and `lane_work.rs` define profile lanes and adapt entry links to the shared processor.
+- `crates/recon/src/core/flow_processor.rs` and `crates/recon/src/routes/flow_processor.rs`: admin status and inline processing, JWT enqueue.
 - `crates/recon/src/core/flow_config.rs`, `crates/recon/src/routes/flow_config.rs`, and `crates/recon/src/utils/flow_config.rs`: config API, the admin transaction-flow read, validation (unit-tested), and API conversion.
 - `crates/recon/src/core/entry_link.rs`, `crates/recon/src/routes/entry_link.rs`, `crates/recon/src/utils/entry_link.rs`, and `crates/recon/src/errors/entry_link.rs`: the admin entry-link read.
 - `crates/recon/src/utils/flow_processor.rs`, `crates/recon/src/errors/flow_processor.rs`, and `crates/recon/src/errors/flow_config.rs`: failure macro and API errors.

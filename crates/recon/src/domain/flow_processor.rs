@@ -20,6 +20,8 @@ use crate::{
 
 pub mod flow_orchestration;
 pub mod implementations;
+pub mod lane_work;
+pub mod lanes;
 
 pub const MAX_FLOW_DEPTH: usize = 50;
 

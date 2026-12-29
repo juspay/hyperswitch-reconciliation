@@ -4,8 +4,8 @@ use actix_web::{
     middleware::ErrorHandlers,
     web, App,
 };
-use common_enums::FlowProcessorStatus;
 use domain::{
+    flow_processor::lane_work::EntryLinkFlowLaneWork,
     lane_processor::{processor_settings::processor_channels, run_processor},
     linking_processor::lane_work::EntryLinkingLaneWork,
     recon_engine::lane_work::StagingEntryLaneWork,
@@ -17,7 +17,6 @@ use external_services::{
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
 use routes::AppState;
-use tokio::sync::watch;
 use tracing_actix_web::TracingLogger;
 
 pub mod config;
@@ -152,7 +151,7 @@ pub async fn initialize_server(
         processor_channels();
     let (linking_processor, linking_processor_switches, linking_processor_activity) =
         processor_channels();
-    let (flow_sx, flow_rx) = watch::channel(FlowProcessorStatus::Stopped);
+    let (flow_processor, flow_processor_switches, flow_processor_activity) = processor_channels();
 
     // Create encryption client
     let encryption_client = config
@@ -178,7 +177,7 @@ pub async fn initialize_server(
         ingestion,
         recon_processor,
         linking_processor,
-        flow_processor_status: flow_sx,
+        flow_processor,
         encryption_client,
         user_client,
         api_key_hash_key,
@@ -194,7 +193,11 @@ pub async fn initialize_server(
         linking_processor_switches,
         linking_processor_activity,
     ));
-    tokio::spawn(core::flow_processor::flow_processor(state.clone(), flow_rx));
+    tokio::spawn(run_processor(
+        EntryLinkFlowLaneWork::new(state.clone()),
+        flow_processor_switches,
+        flow_processor_activity,
+    ));
 
     // Bind to the configured address and port
     let listener = std::net::TcpListener::bind((config.server.host.as_str(), config.server.port))

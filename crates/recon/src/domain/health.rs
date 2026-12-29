@@ -48,7 +48,7 @@ pub async fn check(
                 }
             }
             ReconHealthComponent::FlowProcessor => {
-                if state.flow_processor_status.receiver_count() > 0 {
+                if state.flow_processor.processor_is_alive() {
                     Ok(())
                 } else {
                     Err(Report::new(HealthCheckError::ProcessorNotAlive))

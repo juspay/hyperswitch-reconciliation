@@ -1,7 +1,9 @@
 use actix_web::{web, HttpRequest, Responder};
-use api_models::flow_processor::{
-    FlowProcessorStatusRequest, FlowProcessorStatusResponse, FlowTriggerResponse,
+use api_models::{
+    flow_processor::{FlowLaneResponse, FlowProcessorStatusRequest, FlowTriggerResponse},
+    lane_processor::{ProcessorStatusRequest, ProcessorStatusResponse},
 };
+use common_enums::FlowProcessorStatus;
 use common_types::permissions::Permission;
 use utoipa::OpenApi;
 
@@ -18,7 +20,14 @@ use super::AppState;
 #[derive(OpenApi)]
 #[openapi(
     paths(get_processor_status, set_processor_status, enqueue_entry_link, process_entry_link),
-    components(schemas(FlowProcessorStatusResponse, FlowProcessorStatusRequest, FlowTriggerResponse)),
+    components(
+        schemas(
+            ProcessorStatusResponse<FlowProcessorStatus, FlowLaneResponse>,
+            FlowLaneResponse,
+            ProcessorStatusRequest<FlowProcessorStatus>,
+            FlowTriggerResponse
+        )
+    ),
     tags(
         (name = "Flow Processor", description = "Transaction flow processor controls and enqueue endpoints"),
     ),
@@ -30,7 +39,7 @@ pub struct FlowProcessorApi;
     path = "/flow_processor/status",
     tag = "Flow Processor",
     responses(
-        (status = 200, description = "Current processor status", body = FlowProcessorStatusResponse),
+        (status = 200, description = "Current processor status and lane processing settings", body = ProcessorStatusResponse<FlowProcessorStatus, FlowLaneResponse>),
         (status = 401, description = "Unauthorized - Invalid or missing admin API key"),
         (status = 500, description = "Internal server error"),
     ),
@@ -50,10 +59,10 @@ pub async fn get_processor_status(
     post,
     path = "/flow_processor/status",
     tag = "Flow Processor",
-    request_body = FlowProcessorStatusRequest,
+    request_body = ProcessorStatusRequest<FlowProcessorStatus>,
     responses(
-        (status = 200, description = "Processor status updated"),
-        (status = 400, description = "Invalid status value"),
+        (status = 200, description = "Processor status and lane processing settings updated"),
+        (status = 400, description = "Invalid status, processing mode or lane limit"),
         (status = 401, description = "Unauthorized - Invalid or missing admin API key"),
         (status = 500, description = "Internal server error"),
     ),
@@ -65,7 +74,7 @@ pub async fn set_processor_status(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(AdminApiAuth, &http_req, state, |state, _auth| async move {
-        core::flow_processor::set_processor_status(state, req.status).await
+        core::flow_processor::set_processor_status(state, req.into_inner()).await
     })
     .await
 }
