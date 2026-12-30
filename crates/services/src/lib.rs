@@ -8,8 +8,10 @@
 //! - Redis (Amazon ElastiCache, OCI Cache, self-hosted, Noop)
 //! - Application encryption (Local, Keymanager Service)
 //! - HyperSwitch client
+//! - Request authentication (JWT, API key, admin and internal keys)
 //! - Future: Other external service integrations
 
+pub mod auth;
 pub mod encryption;
 pub mod faas;
 pub mod file_storage;

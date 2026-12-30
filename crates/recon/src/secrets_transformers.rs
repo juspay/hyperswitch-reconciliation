@@ -1,13 +1,13 @@
 //! Secret transformers for configuration structs
 use async_trait::async_trait;
 use error_stack::ResultExt;
-use external_services::{ApplicationEncryptionConfig, RedisConfig, SchedulerConfig, UserConfig};
 use masking::{PeekInterface, Secret};
 use recon_interfaces::secrets_interface::{
     secret_handler::SecretsHandler,
     secret_state::{RawSecret, SecretStateContainer, SecuredSecret},
     SecretManagementInterface, SecretsManagementError,
 };
+use services::{ApplicationEncryptionConfig, RedisConfig, SchedulerConfig, UserConfig};
 
 use crate::config::{ApiKeysConfig, AuthConfig, Config, DatabaseConfig};
 

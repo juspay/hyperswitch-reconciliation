@@ -3,8 +3,8 @@ use std::time::Duration;
 use api_models::health::ComponentHealth;
 use common_enums::ReconHealthComponent;
 use error_stack::{Report, ResultExt};
-use external_services::RedisConnectionError;
 use recon_env::logging;
+use services::RedisConnectionError;
 
 use crate::{errors::health::HealthCheckError, routes::AppState};
 

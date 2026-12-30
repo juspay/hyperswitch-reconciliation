@@ -77,7 +77,7 @@ use crate::{
         recon_engine,
     },
 };
-use external_services::user::interfaces::UserInterface;
+use services::user::interfaces::UserInterface;
 
 pub trait TransactionEntryExt {
     fn get_amount(&self) -> FloatMajorUnit;

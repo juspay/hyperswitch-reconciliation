@@ -9,11 +9,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use common_types::timezone::Timezone;
 use common_utils::{id_generation::generate_id_with_default_len, id_type::MerchantId};
-use external_services::{user::client::mock_user_client::MockUserClient, UserResponse};
 use jsonwebtoken::{encode, EncodingKey, Header};
 use masking::PeekInterface;
 use recon::{config::Config, initialize_server, services::auth::Claims};
 use recon_interfaces::secrets_interface::secret_state::SecuredSecret;
+use services::{user::client::mock_user_client::MockUserClient, UserResponse};
 
 pub struct TestApp {
     pub base_url: String,

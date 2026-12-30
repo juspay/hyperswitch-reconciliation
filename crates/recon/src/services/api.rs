@@ -1,12 +1,15 @@
 use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::errors::ApiErrorResponse as ApiErrorPayload;
-use common_utils::errors::ErrorSwitch;
+use common_utils::errors::{ErrorSwitch, ReportSwitchExt};
 use error_stack::Report;
 use http::header;
 use recon_env::logging;
 use std::future::Future;
 
-use crate::{routes::AppState, services::auth::AuthValidator, types::ApplicationResponse};
+use crate::{
+    errors::ReconAppError, routes::AppState, services::auth::AuthValidator,
+    types::ApplicationResponse,
+};
 
 pub async fn server_wrap<F, Fut, T, E, A>(
     auth: A,
@@ -22,7 +25,9 @@ where
     E: ErrorSwitch<ApiErrorPayload> + std::error::Error + Send + Sync + 'static,
 {
     // Perform authentication
-    let auth_data = match auth.validate(req, state.get_ref().clone()).await {
+    let auth_result: Result<_, Report<ReconAppError>> =
+        auth.validate(req, state.get_ref()).await.switch();
+    let auth_data = match auth_result {
         Ok(data) => data,
         Err(auth_error) => {
             return log_and_return_error_response(auth_error);

@@ -1,3 +1,7 @@
+use ::services::{
+    faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
+    scheduler::SchedulerHandler,
+};
 use actix_web::{
     body::MessageBody,
     dev::{self, ServiceFactory, ServiceRequest},
@@ -9,10 +13,6 @@ use domain::{
     lane_processor::{processor_settings::processor_channels, run_processor},
     linking_processor::lane_work::EntryLinkingLaneWork,
     recon_engine::lane_work::StagingEntryLaneWork,
-};
-use external_services::{
-    faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
-    scheduler::SchedulerHandler,
 };
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};

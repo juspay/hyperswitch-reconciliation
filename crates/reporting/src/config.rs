@@ -2,13 +2,13 @@ use std::path::PathBuf;
 
 use config::{Environment, File};
 use error_stack::{Report, ResultExt};
-use external_services::secrets::SecretsManagementConfig;
 use masking::{PeekInterface, Secret};
 use recon_env::{env, logging::LoggerConfig};
 use recon_interfaces::secrets_interface::secret_state::{
     SecretState, SecretStateContainer, SecuredSecret,
 };
 use serde::Deserialize;
+use services::secrets::SecretsManagementConfig;
 
 use crate::errors::ReportingAppError;
 

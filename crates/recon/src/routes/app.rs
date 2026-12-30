@@ -13,7 +13,7 @@ use crate::domain::{
 use crate::openapi::create_openapi;
 use crate::routes::{api_key, search_entry_key, search_expectation, search_group};
 use common_utils::api_key::ApiKeyHashKey;
-use external_services::{
+use services::{
     faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
     ApplicationEncryptionClient,
 };
@@ -47,7 +47,7 @@ pub struct AppState {
     pub linking_processor: ProcessorHandle<LinkingLane>,
     pub flow_processor: ProcessorHandle<FlowLane>,
     pub encryption_client: ApplicationEncryptionClient,
-    pub user_client: external_services::UserClient,
+    pub user_client: services::UserClient,
     pub api_key_hash_key: ApiKeyHashKey,
 }
 

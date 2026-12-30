@@ -45,12 +45,12 @@ use diesel_models::{
 };
 use diesel_models::{errors::DatabaseError, transaction::TransactionVersionUpdate};
 use error_stack::ResultExt;
-use external_services::user::interfaces::UserInterface;
 use recon_domain_models::{
     behaviour::{Conversion, ReverseConversion},
     transaction::{DomainTransaction, TransactionCreationData},
 };
 use recon_env::logging;
+use services::user::interfaces::UserInterface;
 use strum::IntoEnumIterator;
 
 const TXN_LIST_DEFAULT_LIMIT: u16 = 10;
