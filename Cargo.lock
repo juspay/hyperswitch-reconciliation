@@ -5084,7 +5084,11 @@ dependencies = [
  "futures",
  "hyperswitch_masking",
  "recon_env",
+ "redis",
+ "serde",
+ "serde_json",
  "time",
+ "tokio",
 ]
 
 [[package]]
