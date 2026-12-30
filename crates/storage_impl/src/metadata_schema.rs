@@ -17,6 +17,13 @@ pub trait MetadataSchemaReadInterface {
         profile_id: &str,
     ) -> StorageResult<MetadataSchema>;
 
+    /// Served from the configuration cache when Redis is available.
+    async fn find_metadata_schema_by_transformation_config_id(
+        &self,
+        transformation_config_id: &str,
+        profile_id: &str,
+    ) -> StorageResult<MetadataSchema>;
+
     async fn list_metadata_schemas_by_ids_and_profile_id(
         &self,
         ids: Vec<String>,
@@ -60,6 +67,29 @@ impl MetadataSchemaReadInterface for Store {
     ) -> StorageResult<MetadataSchema> {
         let conn = self.read_conn().await?;
         MetadataSchema::find_by_id_and_profile_id(&conn, id, profile_id).await
+    }
+
+    async fn find_metadata_schema_by_transformation_config_id(
+        &self,
+        transformation_config_id: &str,
+        profile_id: &str,
+    ) -> StorageResult<MetadataSchema> {
+        let load = async {
+            let conn = self.read_conn().await?;
+            MetadataSchema::find_by_transformation_config_id_and_profile_id(
+                &conn,
+                transformation_config_id,
+                profile_id,
+            )
+            .await
+        };
+
+        self.get_or_load_config(
+            profile_id,
+            &format!("metadata_schema:{transformation_config_id}"),
+            load,
+        )
+        .await
     }
 
     async fn list_metadata_schemas_by_ids_and_profile_id(
@@ -107,6 +137,9 @@ impl MetadataSchemaWriteInterface for Store {
         update: MetadataSchemaUpdate,
     ) -> StorageResult<MetadataSchema> {
         let conn = self.write_conn().await?;
-        MetadataSchema::update_by_id(&conn, id, update.into()).await
+        let metadata_schema = MetadataSchema::update_by_id(&conn, id, update.into()).await?;
+        self.invalidate_configs(&metadata_schema.profile_id).await;
+
+        Ok(metadata_schema)
     }
 }
