@@ -4,7 +4,7 @@ use error_stack::{Report, ResultExt};
 
 use super::validate_merchant_and_profile;
 use crate::{
-    headers::{auth_headers, get_required_header_value},
+    headers::{auth_headers, auth_prefixes, get_required_header_value},
     interfaces::{AuthState, AuthValidator},
     types::{AuthError, AuthResult},
 };
@@ -24,7 +24,7 @@ impl AuthValidator for ApiKeyAuth {
         let request_api_key =
             get_required_header_value(auth_headers::AUTHORIZATION, req.headers())?
                 .trim()
-                .strip_prefix(auth_headers::API_KEY_PREFIX)
+                .strip_prefix(auth_prefixes::API_KEY_PREFIX)
                 .filter(|key| !key.trim().is_empty())
                 .ok_or_else(|| {
                     Report::new(AuthError::Unauthorized).attach("Unable to parse api_key")

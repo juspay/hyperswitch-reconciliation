@@ -37,11 +37,6 @@ pub struct Claims {
 }
 
 #[derive(Debug, Clone)]
-pub struct AuthBusinessProfile {
-    pub merchant_id: MerchantId,
-}
-
-#[derive(Debug, Clone)]
 pub struct AuthApiKey {
     pub id: String,
     pub merchant_id: MerchantId,

@@ -20,9 +20,9 @@ async fn validate_merchant_and_profile<S: AuthState>(
 ) -> AuthResult<()> {
     state.find_merchant_account_by_id(merchant_id).await?;
 
-    let business_profile = state.find_business_profile_by_id(profile_id).await?;
+    let profile_merchant_id = state.find_merchant_id_by_profile_id(profile_id).await?;
 
-    if business_profile.merchant_id != *merchant_id {
+    if profile_merchant_id != *merchant_id {
         return Err(Report::new(AuthError::Unauthorized));
     }
 

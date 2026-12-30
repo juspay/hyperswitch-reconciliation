@@ -10,7 +10,7 @@ use masking::{PeekInterface, Secret};
 
 use super::validate_merchant_and_profile;
 use crate::{
-    headers::{auth_headers, get_required_header_value},
+    headers::{auth_headers, auth_prefixes, get_required_header_value},
     interfaces::{AuthState, AuthValidator},
     types::{AuthError, AuthResult, Claims},
 };
@@ -69,7 +69,7 @@ impl AuthValidator for JwtAuth {
         state: &S,
     ) -> AuthResult<Self::AuthData> {
         let token = get_required_header_value(auth_headers::AUTHORIZATION, req.headers())?
-            .strip_prefix(auth_headers::BEARER_PREFIX)
+            .strip_prefix(auth_prefixes::BEARER_PREFIX)
             .ok_or_else(|| Report::new(AuthError::Unauthorized))?
             .to_string();
 

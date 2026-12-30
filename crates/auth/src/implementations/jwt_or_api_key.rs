@@ -4,7 +4,7 @@ use common_utils::auth::AuthContext;
 
 use super::{api_key_auth::ApiKeyAuth, jwt_auth::JwtAuth};
 use crate::{
-    headers::{auth_headers, get_required_header_value},
+    headers::{auth_headers, auth_prefixes, get_required_header_value},
     interfaces::{AuthState, AuthValidator},
     types::AuthResult,
 };
@@ -36,7 +36,7 @@ impl AuthValidator for JwtOrApiKey {
         let authorization =
             get_required_header_value(auth_headers::AUTHORIZATION, req.headers())?.trim();
 
-        if authorization.starts_with(auth_headers::BEARER_PREFIX) {
+        if authorization.starts_with(auth_prefixes::BEARER_PREFIX) {
             self.jwt.validate(req, state).await
         } else {
             self.api_key.validate(req, state).await

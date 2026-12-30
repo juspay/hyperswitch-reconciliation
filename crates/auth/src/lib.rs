@@ -8,11 +8,11 @@ pub mod implementations;
 pub mod interfaces;
 pub mod types;
 
-pub use headers::{auth_headers, get_required_header_value};
+pub use headers::{auth_headers, auth_prefixes, get_required_header_value};
 pub use implementations::{
     admin_api_auth::AdminApiAuth, api_key_auth::ApiKeyAuth,
     internal_api_key_auth::InternalApiKeyAuth, jwt_auth::JwtAuth, jwt_or_api_key::JwtOrApiKey,
     no_auth::NoAuth,
 };
 pub use interfaces::{AuthState, AuthValidator};
-pub use types::{AuthApiKey, AuthBusinessProfile, AuthError, AuthResult, Claims};
+pub use types::{AuthApiKey, AuthError, AuthResult, Claims};

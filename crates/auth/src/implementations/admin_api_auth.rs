@@ -3,7 +3,7 @@ use error_stack::Report;
 use masking::PeekInterface;
 
 use crate::{
-    headers::{auth_headers, get_required_header_value},
+    headers::{auth_headers, auth_prefixes, get_required_header_value},
     interfaces::{AuthState, AuthValidator},
     types::{AuthError, AuthResult},
 };
@@ -22,7 +22,7 @@ impl AuthValidator for AdminApiAuth {
         let request_admin_api_key =
             get_required_header_value(auth_headers::AUTHORIZATION, req.headers())?
                 .trim()
-                .strip_prefix(auth_headers::ADMIN_API_KEY_PREFIX)
+                .strip_prefix(auth_prefixes::ADMIN_API_KEY_PREFIX)
                 .map(str::trim)
                 .filter(|key| !key.is_empty())
                 .ok_or_else(|| {

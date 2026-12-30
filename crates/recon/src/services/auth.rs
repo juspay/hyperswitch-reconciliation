@@ -8,9 +8,8 @@ use storage_impl::{
 };
 
 pub use auth::{
-    auth_headers, get_required_header_value, AdminApiAuth, ApiKeyAuth, AuthApiKey,
-    AuthBusinessProfile, AuthError, AuthResult, AuthState, AuthValidator, Claims,
-    InternalApiKeyAuth, JwtAuth, JwtOrApiKey, NoAuth,
+    auth_headers, get_required_header_value, AdminApiAuth, ApiKeyAuth, AuthApiKey, AuthError,
+    AuthResult, AuthState, AuthValidator, Claims, InternalApiKeyAuth, JwtAuth, JwtOrApiKey, NoAuth,
 };
 
 use crate::{errors::conversions::StorageErrorExt, routes::AppState};
@@ -46,19 +45,14 @@ impl AuthState for AppState {
         Ok(())
     }
 
-    async fn find_business_profile_by_id(
-        &self,
-        profile_id: &str,
-    ) -> AuthResult<AuthBusinessProfile> {
+    async fn find_merchant_id_by_profile_id(&self, profile_id: &str) -> AuthResult<MerchantId> {
         let business_profile = self
             .store
             .find_business_profile_by_id(profile_id)
             .await
             .to_not_found_response(|| AuthError::Unauthorized)?;
 
-        Ok(AuthBusinessProfile {
-            merchant_id: business_profile.merchant_id,
-        })
+        Ok(business_profile.merchant_id)
     }
 
     async fn find_active_api_key_by_hash(&self, hashed_api_key: &str) -> AuthResult<AuthApiKey> {

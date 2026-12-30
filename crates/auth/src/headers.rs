@@ -7,7 +7,9 @@ pub mod auth_headers {
     pub const AUTHORIZATION: &str = "authorization";
     pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
     pub const X_PROFILE_ID: &str = "x-profile-id";
+}
 
+pub mod auth_prefixes {
     pub const BEARER_PREFIX: &str = "Bearer ";
     pub const API_KEY_PREFIX: &str = "api-key=";
     pub const ADMIN_API_KEY_PREFIX: &str = "admin-api-key=";
