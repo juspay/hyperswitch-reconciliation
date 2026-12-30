@@ -4,6 +4,16 @@ All notable changes to Hyperswitch Reconciliation will be documented here.
 
 - - -
 
+## 2026.12.30.0
+
+### Refactors
+
+- **auth:** Move request authentication into its own crate ([#97](https://github.com/juspay/hyperswitch-reconciliation/pull/97)) ([`271655a`](https://github.com/juspay/hyperswitch-reconciliation/commit/271655a619ea93a6ab537a67eb2ff1906af8fee3))
+
+**Full Changelog:** [`2026.12.29.1...2026.12.30.0`](https://github.com/juspay/hyperswitch-reconciliation/compare/2026.12.29.1...2026.12.30.0)
+
+- - -
+
 ## 2026.12.29.1
 
 ### Features
