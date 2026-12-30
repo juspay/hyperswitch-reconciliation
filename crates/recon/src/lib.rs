@@ -10,10 +10,7 @@ use domain::{
     linking_processor::lane_work::EntryLinkingLaneWork,
     recon_engine::lane_work::StagingEntryLaneWork,
 };
-use external_services::{
-    faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler,
-    scheduler::SchedulerHandler,
-};
+use external_services::{faas::FaasHandler, file_storage::FileStorageHandler, redis::RedisHandler};
 use http::StatusCode;
 use recon_interfaces::secrets_interface::secret_state::{RawSecret, SecuredSecret};
 use routes::AppState;
@@ -131,10 +128,6 @@ pub async fn initialize_server(
         .await
         .map_err(|e| format!("Failed to create FaaS client: {e:?}"))?;
 
-    // Create scheduler client
-    let scheduler = SchedulerHandler::from_config(config.scheduler.get_inner())
-        .map_err(|e| format!("Failed to create scheduler client: {e:?}"))?;
-
     // Create SFTP file storage handler for ingestion
     let sftp_file_storage =
         FileStorageHandler::from_config(&config.ingestion_service.sftp_file_storage)
@@ -174,7 +167,6 @@ pub async fn initialize_server(
         config: config.clone(),
         file_storage,
         faas,
-        scheduler,
         ingestion,
         recon_processor,
         linking_processor,

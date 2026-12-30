@@ -16,8 +16,7 @@ use crate::openapi::create_openapi;
 use crate::routes::{api_key, search_entry_key, search_expectation, search_group};
 use common_utils::api_key::ApiKeyHashKey;
 use external_services::{
-    faas::FaasHandler, file_storage::FileStorageHandler, scheduler::SchedulerHandler,
-    ApplicationEncryptionClient,
+    faas::FaasHandler, file_storage::FileStorageHandler, ApplicationEncryptionClient,
 };
 use storage_impl::Store;
 
@@ -43,7 +42,6 @@ pub struct AppState {
     pub config: Config<RawSecret>,
     pub file_storage: FileStorageHandler,
     pub faas: FaasHandler,
-    pub scheduler: SchedulerHandler,
     pub ingestion: IngestionState,
     pub recon_processor: ProcessorHandle<ReconLane>,
     pub linking_processor: ProcessorHandle<LinkingLane>,

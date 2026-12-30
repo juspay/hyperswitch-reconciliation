@@ -1,4 +1,5 @@
 use actix_web::{web, Scope};
+use external_services::{scheduler::SchedulerHandler, ApplicationEncryptionClient, UserClient};
 use recon_interfaces::secrets_interface::secret_state::RawSecret;
 use storage_impl::Store;
 
@@ -10,6 +11,9 @@ pub struct AppState {
     pub config: Config<RawSecret>,
     /// Master database, shared with recon.
     pub store: Store,
+    pub scheduler: SchedulerHandler,
+    pub encryption_client: ApplicationEncryptionClient,
+    pub user_client: UserClient,
 }
 
 pub struct Health;

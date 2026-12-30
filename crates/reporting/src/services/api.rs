@@ -1,22 +1,33 @@
 use std::future::Future;
 
-use actix_web::{web, HttpResponse};
+use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::errors::ApiErrorResponse as ApiErrorPayload;
 use common_utils::errors::ErrorSwitch;
 use error_stack::Report;
 use recon_env::logging;
 
-use crate::{routes::AppState, types::ApplicationResponse};
+use crate::{routes::AppState, services::auth::AuthValidator, types::ApplicationResponse};
 
-/// Runs a handler and turns its result into an HTTP response.
-pub async fn server_wrap<F, Fut, T, E>(state: web::Data<AppState>, func: F) -> HttpResponse
+/// Authenticates the request before calling the handler.
+pub async fn server_wrap<F, Fut, T, E, A>(
+    auth: A,
+    req: &HttpRequest,
+    state: web::Data<AppState>,
+    func: F,
+) -> HttpResponse
 where
-    F: FnOnce(AppState) -> Fut,
+    A: AuthValidator,
+    F: FnOnce(AppState, A::AuthData) -> Fut,
     Fut: Future<Output = Result<ApplicationResponse<T>, Report<E>>>,
     T: serde::Serialize,
     E: ErrorSwitch<ApiErrorPayload> + std::error::Error + Send + Sync + 'static,
 {
-    match func(state.as_ref().clone()).await {
+    let auth_data = match auth.validate(req, state.get_ref().clone()).await {
+        Ok(data) => data,
+        Err(auth_error) => return log_and_return_error_response(auth_error),
+    };
+
+    match func(state.as_ref().clone(), auth_data).await {
         Ok(response) => http_response_from_application(response),
         Err(error) => log_and_return_error_response(error),
     }

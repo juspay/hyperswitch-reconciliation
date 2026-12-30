@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use config::{Environment, File};
 use error_stack::{Report, ResultExt};
-use external_services::secrets::SecretsManagementConfig;
+use external_services::{
+    secrets::SecretsManagementConfig, ApplicationEncryptionConfig, SchedulerConfig, UserConfig,
+};
 use masking::{PeekInterface, Secret};
 use recon_env::{env, logging::LoggerConfig};
 use recon_interfaces::secrets_interface::secret_state::{
@@ -23,6 +25,11 @@ pub struct CmdLineConf {
     /// The service looks for "config/reporting/config.toml" if this option isn't specified.
     #[arg(short = 'f', long, value_name = "FILE")]
     pub config_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AuthConfig {
+    pub jwt_secret: Secret<String>,
 }
 
 /// Connection settings for the recon Postgres database.
@@ -115,8 +122,12 @@ pub struct Config<S: SecretState> {
     pub logging: LoggerConfig,
     #[serde(default)]
     pub secrets_management: SecretsManagementConfig,
+    pub auth: SecretStateContainer<AuthConfig, S>,
     /// Master database, shared with recon.
     pub database: SecretStateContainer<DatabaseConfig, S>,
+    pub scheduler: SecretStateContainer<SchedulerConfig, S>,
+    pub application_encryption: SecretStateContainer<ApplicationEncryptionConfig, S>,
+    pub user_client: SecretStateContainer<UserConfig, S>,
 }
 
 impl Config<SecuredSecret> {
@@ -157,6 +168,10 @@ impl Config<SecuredSecret> {
     pub fn validate(&self) -> ApplicationResult<()> {
         self.server.validate()?;
         self.database.get_inner().validate()?;
+        self.application_encryption
+            .get_inner()
+            .validate()
+            .map_err(|message| Report::new(ReportingAppError::ValidationError(message)))?;
         self.secrets_management
             .validate()
             .change_context(ReportingAppError::ValidationError(

@@ -1,10 +1,13 @@
-use actix_web::{web, Responder};
+use actix_web::{web, HttpRequest, Responder};
 use api_models::health::{ComponentHealth, DeepHealthResponse};
 use common_enums::reporting::health::ReportingHealthComponent;
 use utoipa::OpenApi;
 
 use super::AppState;
-use crate::{core, services::api};
+use crate::{
+    core,
+    services::{api, auth::NoAuth},
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -26,8 +29,8 @@ pub struct HealthApi;
         (status = 200, description = "Service is up", body = String),
     ),
 )]
-pub async fn get_health(state: web::Data<AppState>) -> impl Responder {
-    api::server_wrap(state, |_state| core::health::health_check()).await
+pub async fn get_health(state: web::Data<AppState>, req: HttpRequest) -> impl Responder {
+    api::server_wrap(NoAuth, &req, state, |_, _| core::health::health_check()).await
 }
 
 #[utoipa::path(
@@ -39,6 +42,9 @@ pub async fn get_health(state: web::Data<AppState>) -> impl Responder {
         (status = 503, description = "At least one dependency is unhealthy", body = DeepHealthResponse<ReportingHealthComponent>),
     ),
 )]
-pub async fn get_deep_health(state: web::Data<AppState>) -> impl Responder {
-    api::server_wrap(state, core::health::deep_health_check).await
+pub async fn get_deep_health(state: web::Data<AppState>, req: HttpRequest) -> impl Responder {
+    api::server_wrap(NoAuth, &req, state, |state, _| {
+        core::health::deep_health_check(state)
+    })
+    .await
 }

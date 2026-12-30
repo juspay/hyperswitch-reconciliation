@@ -41,9 +41,6 @@ create_directories = true
 [faas]
 faas_backend = "noop"
 
-[scheduler]
-scheduler_backend = "noop"
-
 [redis]
 redis_backend = "noop"
 
