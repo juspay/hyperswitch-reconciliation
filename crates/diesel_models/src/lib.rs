@@ -14,6 +14,8 @@ pub mod metadata_schema;
 pub mod query;
 pub mod recon_rule;
 pub mod recon_rule_account;
+pub mod report_schedule;
+pub mod report_schedule_history;
 mod schema;
 pub mod search_duplicate;
 pub mod search_entry_key;

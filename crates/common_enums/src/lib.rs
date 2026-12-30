@@ -6,6 +6,7 @@ pub mod reporting;
 pub use enums::*;
 pub use flow::*;
 pub use linking::*;
+pub use reporting::schedule::*;
 pub mod diesel_exports {
     pub use super::DbBalanceDirection as AccountType;
     pub use super::DbBalanceDirection as BalanceDirection;
