@@ -3,7 +3,7 @@ use common_utils::{api_key::PlaintextApiKey, auth::AuthContext, date_time};
 use error_stack::{Report, ResultExt};
 
 use super::validate_merchant_and_profile;
-use crate::auth::{
+use crate::{
     headers::{auth_headers, get_authorization_header, get_header_value_by_key},
     interfaces::{AuthState, AuthValidator},
     option_ext::OptionExt,

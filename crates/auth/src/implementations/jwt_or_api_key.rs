@@ -3,7 +3,7 @@ use common_types::permissions::Permission;
 use common_utils::auth::AuthContext;
 
 use super::{api_key_auth::ApiKeyAuth, jwt_auth::JwtAuth};
-use crate::auth::{
+use crate::{
     headers::get_authorization_header,
     interfaces::{AuthState, AuthValidator},
     types::AuthResult,

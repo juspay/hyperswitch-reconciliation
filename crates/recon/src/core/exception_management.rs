@@ -88,6 +88,7 @@ use diesel_models::{
     transaction::{TransactionNew, TransactionVersionUpdate},
 };
 use error_stack::{Report, ResultExt};
+use external_services::user::interfaces::UserInterface;
 use futures::future;
 use masking::ExposeInterface;
 use recon_domain_models::{
@@ -96,7 +97,6 @@ use recon_domain_models::{
     transaction::DomainTransaction,
 };
 use recon_env::logging;
-use services::user::interfaces::UserInterface;
 use strum::IntoEnumIterator;
 
 /// Get available resolution action types for a staging entry

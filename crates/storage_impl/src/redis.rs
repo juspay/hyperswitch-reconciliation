@@ -1,8 +1,8 @@
-//! Redis access owned by the storage layer. Backend setup lives in `services`.
+//! Redis access owned by the storage layer. Backend setup lives in `external_services`.
 
 use error_stack::Report;
 
-use services::{RedisConnection, RedisConnectionError, RedisHandler};
+use external_services::{RedisConnection, RedisConnectionError, RedisHandler};
 
 use crate::Store;
 

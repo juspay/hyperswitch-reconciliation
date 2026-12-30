@@ -468,6 +468,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "auth"
+version = "0.1.0"
+dependencies = [
+ "actix-web",
+ "async-trait",
+ "common_types",
+ "common_utils",
+ "error-stack",
+ "external_services",
+ "hyperswitch_masking",
+ "jsonwebtoken",
+ "serde",
+ "thiserror 2.0.17",
+ "time",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2164,6 +2181,44 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
+]
+
+[[package]]
+name = "external_services"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-sdk-kms",
+ "aws-sdk-lambda",
+ "aws-sdk-s3",
+ "aws-smithy-types",
+ "base64 0.22.1",
+ "common_types",
+ "common_utils",
+ "error-stack",
+ "futures",
+ "hyper",
+ "hyperswitch_masking",
+ "invokr_sdk",
+ "oci_kms",
+ "once_cell",
+ "quick-xml 0.42.0",
+ "recon_domain_models",
+ "recon_interfaces",
+ "redis",
+ "reqwest 0.13.5",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "strum 0.26.3",
+ "tempfile",
+ "thiserror 2.0.17",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -4009,6 +4064,7 @@ dependencies = [
  "api_models",
  "async-bb8-diesel",
  "async-trait",
+ "auth",
  "base64 0.22.1",
  "bb8",
  "calamine",
@@ -4021,6 +4077,7 @@ dependencies = [
  "diesel",
  "diesel_models",
  "error-stack",
+ "external_services",
  "futures",
  "hex",
  "hmac 0.12.1",
@@ -4040,7 +4097,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
- "services",
  "sha2 0.10.9",
  "storage_impl",
  "strum 0.27.2",
@@ -4244,6 +4300,7 @@ dependencies = [
  "common_utils",
  "config",
  "error-stack",
+ "external_services",
  "futures",
  "hyperswitch_masking",
  "pretty_assertions",
@@ -4253,7 +4310,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
- "services",
  "storage_impl",
  "strum 0.27.2",
  "thiserror 2.0.17",
@@ -4859,46 +4915,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "services"
-version = "0.1.0"
-dependencies = [
- "actix-web",
- "async-trait",
- "aws-config",
- "aws-sdk-kms",
- "aws-sdk-lambda",
- "aws-sdk-s3",
- "aws-smithy-types",
- "base64 0.22.1",
- "common_types",
- "common_utils",
- "error-stack",
- "futures",
- "hyper",
- "hyperswitch_masking",
- "invokr_sdk",
- "jsonwebtoken",
- "oci_kms",
- "once_cell",
- "quick-xml 0.42.0",
- "recon_domain_models",
- "recon_interfaces",
- "redis",
- "reqwest 0.13.5",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "strum 0.26.3",
- "tempfile",
- "thiserror 2.0.17",
- "time",
- "tokio",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "sha1"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5082,10 +5098,10 @@ dependencies = [
  "diesel",
  "diesel_models",
  "error-stack",
+ "external_services",
  "futures",
  "hyperswitch_masking",
  "recon_env",
- "services",
  "time",
 ]
 

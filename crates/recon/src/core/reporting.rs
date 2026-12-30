@@ -4,7 +4,7 @@ use api_models::reporting::{
 use common_utils::{auth::AuthContext, date_time};
 use diesel_models::link_config::LinkConfigListFilter;
 use error_stack::{Report, ResultExt};
-use services::user::interfaces::UserInterface;
+use external_services::user::interfaces::UserInterface;
 use std::collections::HashMap;
 use storage_impl::{
     flow_config::FlowConfigReadInterface, link_config::LinkConfigReadInterface,

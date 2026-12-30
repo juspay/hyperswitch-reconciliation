@@ -4,7 +4,7 @@ use common_utils::{api_key::ApiKeyHashKey, id_type::MerchantId};
 use masking::Secret;
 
 use super::types::{AuthApiKey, AuthBusinessProfile, AuthResult};
-use crate::UserClient;
+use external_services::UserClient;
 
 /// Lookups return `Unauthorized` when no row is found, `InternalServerError` otherwise.
 #[async_trait]

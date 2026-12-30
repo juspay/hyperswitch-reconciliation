@@ -1,5 +1,5 @@
 use api_models::user::User as ApiUser;
-use services::UserResponse as ExternalUserResponse;
+use external_services::UserResponse as ExternalUserResponse;
 
 use crate::types::transformers::ForeignFrom;
 

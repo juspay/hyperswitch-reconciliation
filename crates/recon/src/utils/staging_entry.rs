@@ -21,8 +21,8 @@ use common_types::staging_entry::{
     StagingEntryDataV2, StagingEntryListFiltersV2, VoidData,
 };
 use error_stack::ResultExt;
+use external_services::user::interfaces::UserInterface;
 use recon_domain_models::staging_entry::DomainStagingEntry;
-use services::user::interfaces::UserInterface;
 use strum::IntoEnumIterator;
 
 /// Trait for converting Diesel transaction data to API transaction data

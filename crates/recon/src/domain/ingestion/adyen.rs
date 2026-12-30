@@ -7,10 +7,10 @@ use common_types::ingestion::{
     adyen::{AdyenTriggerData, EventCode, NotificationItemWrapper},
     TriggerData, TriggerDataV1,
 };
+use external_services::http_client;
 use masking::PeekInterface;
 use recon_domain_models::ingestion::adyen::{AdyenBasicAuth, AdyenIngestionConfig};
 use recon_interfaces::types::Proxy;
-use services::http_client;
 
 use crate::{
     domain::ingestion::FileDownloadResult,

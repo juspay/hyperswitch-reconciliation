@@ -28,11 +28,11 @@ use diesel_models::{
     },
 };
 use error_stack::ResultExt;
+use external_services::user::interfaces::UserInterface;
 use futures::future;
 use masking::ExposeInterface;
 use recon_domain_models::{behaviour::ReverseConversion, staging_entry::DomainStagingEntry};
 use recon_env::logging;
-use services::user::interfaces::UserInterface;
 use storage_impl::{
     account::AccountReadInterface, metadata_schema::MetadataSchemaReadInterface,
     transformation::TransformationConfigReadInterface,

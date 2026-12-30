@@ -2,7 +2,7 @@ use actix_web::HttpRequest;
 use error_stack::Report;
 use masking::PeekInterface;
 
-use crate::auth::{
+use crate::{
     headers::get_authorization_header,
     interfaces::{AuthState, AuthValidator},
     types::{AuthError, AuthResult},

@@ -2,17 +2,17 @@ use actix_web::HttpRequest;
 use common_types::permissions::Permission;
 use common_utils::{auth::AuthContext, errors::ReportSwitchExt, id_type::MerchantId};
 use error_stack::{Report, ResultExt};
+use external_services::user::{
+    interfaces::UserInterface, types::request::AuthorizeUserTokenRequest,
+};
 use jsonwebtoken::{decode, DecodingKey, Validation};
 use masking::{PeekInterface, Secret};
 
 use super::validate_merchant_and_profile;
 use crate::{
-    auth::{
-        headers::extract_token_from_header,
-        interfaces::{AuthState, AuthValidator},
-        types::{AuthError, AuthResult, Claims},
-    },
-    user::{interfaces::UserInterface, types::request::AuthorizeUserTokenRequest},
+    headers::extract_token_from_header,
+    interfaces::{AuthState, AuthValidator},
+    types::{AuthError, AuthResult, Claims},
 };
 
 /// Configurable JWT authentication validator

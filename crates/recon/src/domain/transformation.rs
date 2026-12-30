@@ -256,7 +256,7 @@ fn build_staging_entry_data(
 async fn encrypt_row_metadata(
     staged_rows: &[StagedRow],
     merchant_id: &MerchantId,
-    encryption_client: &services::ApplicationEncryptionClient,
+    encryption_client: &external_services::ApplicationEncryptionClient,
 ) -> TransformationResult<FxHashMap<String, Option<Encryption>>> {
     let uuid_metadata: FxHashMap<String, Option<serde_json::Value>> = staged_rows
         .iter()

@@ -1,6 +1,6 @@
+use auth::AuthError;
 use diesel_models::errors::DatabaseError;
 use error_stack::Report;
-use services::auth::AuthError;
 
 use super::{
     account::AccountError, business_profile::BusinessProfileError, entry::EntryError,

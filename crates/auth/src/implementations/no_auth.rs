@@ -1,4 +1,4 @@
-use crate::auth::{
+use crate::{
     interfaces::{AuthState, AuthValidator},
     types::AuthResult,
 };

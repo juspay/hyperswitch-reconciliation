@@ -1,13 +1,13 @@
 use async_trait::async_trait;
 use common_utils::{api_key::ApiKeyHashKey, id_type::MerchantId};
+use external_services::UserClient;
 use masking::Secret;
-use services::UserClient;
 use storage_impl::{
     api_key::ApiKeyReadInterface, business_profile::BusinessProfileReadInterface,
     merchant_account::MerchantAccountReadInterface,
 };
 
-pub use services::auth::{
+pub use auth::{
     auth_headers, extract_token_from_header, get_authorization_header, get_header_value_by_key,
     get_internal_api_key, AdminApiAuth, ApiKeyAuth, AuthApiKey, AuthBusinessProfile, AuthError,
     AuthResult, AuthState, AuthValidator, Claims, InternalApiKeyAuth, JwtAuth, JwtOrApiKey, NoAuth,

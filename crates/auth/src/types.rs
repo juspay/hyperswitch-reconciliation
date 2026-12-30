@@ -3,7 +3,7 @@ use error_stack::Report;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::user::types::error::UserClientError;
+use external_services::user::types::error::UserClientError;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum AuthError {

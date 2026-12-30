@@ -1,8 +1,8 @@
 use actix_web::ResponseError;
 use api_models::errors::{ApiError, ApiErrorResponse as ApiErrorPayload};
+use auth::AuthError;
 use common_utils::errors::{ErrorSwitch, ErrorSwitchFrom};
 use http::StatusCode;
-use services::auth::AuthError;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Error)]

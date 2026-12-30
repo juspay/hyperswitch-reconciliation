@@ -7,6 +7,10 @@ use common_utils::{
 };
 use config::{Environment, File};
 use error_stack::{Report, ResultExt};
+use external_services::{
+    faas::FaasConfig, file_storage::FileStorageConfig, secrets::SecretsManagementConfig,
+    ApplicationEncryptionConfig, RedisConfig, SchedulerConfig, UserConfig,
+};
 use masking::{PeekInterface, Secret};
 use recon_env::{env, logging::LoggerConfig};
 use recon_interfaces::{
@@ -14,10 +18,6 @@ use recon_interfaces::{
     types::Proxy,
 };
 use serde::Deserialize;
-use services::{
-    faas::FaasConfig, file_storage::FileStorageConfig, secrets::SecretsManagementConfig,
-    ApplicationEncryptionConfig, RedisConfig, SchedulerConfig, UserConfig,
-};
 
 pub type ApplicationResult<T> = Result<T, Report<ReconAppError>>;
 
