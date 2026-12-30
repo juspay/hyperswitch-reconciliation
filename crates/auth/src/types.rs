@@ -1,9 +1,8 @@
 use common_utils::{errors::ErrorSwitchFrom, id_type::MerchantId};
 use error_stack::Report;
+use external_services::user::types::error::UserClientError;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
-
-use external_services::user::types::error::UserClientError;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum AuthError {

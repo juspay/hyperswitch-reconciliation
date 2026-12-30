@@ -1,9 +1,9 @@
 use actix_web::HttpRequest;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use masking::PeekInterface;
 
 use crate::{
-    headers::get_internal_api_key,
+    headers::{auth_headers, get_required_header_value},
     interfaces::{AuthState, AuthValidator},
     types::{AuthError, AuthResult},
 };
@@ -20,7 +20,7 @@ impl AuthValidator for InternalApiKeyAuth {
         state: &S,
     ) -> AuthResult<Self::AuthData> {
         let request_internal_api_key =
-            get_internal_api_key(req.headers()).change_context(AuthError::Unauthorized)?;
+            get_required_header_value(auth_headers::X_INTERNAL_API_KEY, req.headers())?;
         let internal_api_key = state.internal_api_key();
 
         if request_internal_api_key != internal_api_key.peek() {

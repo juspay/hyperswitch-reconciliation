@@ -4,13 +4,10 @@ use error_stack::{Report, ResultExt};
 
 use super::validate_merchant_and_profile;
 use crate::{
-    headers::{auth_headers, get_authorization_header, get_header_value_by_key},
+    headers::{auth_headers, get_required_header_value},
     interfaces::{AuthState, AuthValidator},
-    option_ext::OptionExt,
     types::{AuthError, AuthResult},
 };
-
-const API_KEY_PREFIX: &str = "api-key=";
 
 /// Every failure is the same `Unauthorized`. Logged reasons may carry the key `id`, never a header
 /// value.
@@ -24,12 +21,14 @@ impl AuthValidator for ApiKeyAuth {
         req: &HttpRequest,
         state: &S,
     ) -> AuthResult<Self::AuthData> {
-        let request_api_key = get_authorization_header(req.headers())?
-            .strip_prefix(API_KEY_PREFIX)
-            .filter(|key| !key.trim().is_empty())
-            .ok_or_else(|| {
-                Report::new(AuthError::Unauthorized).attach("Unable to parse api_key")
-            })?;
+        let request_api_key =
+            get_required_header_value(auth_headers::AUTHORIZATION, req.headers())?
+                .trim()
+                .strip_prefix(auth_headers::API_KEY_PREFIX)
+                .filter(|key| !key.trim().is_empty())
+                .ok_or_else(|| {
+                    Report::new(AuthError::Unauthorized).attach("Unable to parse api_key")
+                })?;
         let hashed_api_key =
             PlaintextApiKey::from_request(request_api_key).hash(state.api_key_hash_key());
 
@@ -47,10 +46,8 @@ impl AuthValidator for ApiKeyAuth {
                 .attach(format!("API key {key_id} has expired")));
         }
 
-        let profile_id = get_header_value_by_key(auth_headers::X_PROFILE_ID.into(), req.headers())
-            .change_context(AuthError::Unauthorized)?
-            .get_required_value(auth_headers::X_PROFILE_ID)?
-            .to_string();
+        let profile_id =
+            get_required_header_value(auth_headers::X_PROFILE_ID, req.headers())?.to_string();
 
         validate_merchant_and_profile(state, &api_key.merchant_id, &profile_id)
             .await

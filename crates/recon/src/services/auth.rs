@@ -8,9 +8,9 @@ use storage_impl::{
 };
 
 pub use auth::{
-    auth_headers, extract_token_from_header, get_authorization_header, get_header_value_by_key,
-    get_internal_api_key, AdminApiAuth, ApiKeyAuth, AuthApiKey, AuthBusinessProfile, AuthError,
-    AuthResult, AuthState, AuthValidator, Claims, InternalApiKeyAuth, JwtAuth, JwtOrApiKey, NoAuth,
+    auth_headers, get_required_header_value, AdminApiAuth, ApiKeyAuth, AuthApiKey,
+    AuthBusinessProfile, AuthError, AuthResult, AuthState, AuthValidator, Claims,
+    InternalApiKeyAuth, JwtAuth, JwtOrApiKey, NoAuth,
 };
 
 use crate::{errors::conversions::StorageErrorExt, routes::AppState};
