@@ -19,7 +19,9 @@ use recon_domain_models::{
     behaviour::ReverseConversion, staging_entry::DomainStagingEntry, transaction::DomainTransaction,
 };
 use recon_env::logging;
-use storage_impl::metadata_schema::MetadataSchemaReadInterface;
+use storage_impl::{
+    metadata_schema::MetadataSchemaReadInterface, transformation::TransformationConfigReadInterface,
+};
 use thiserror::Error;
 
 use crate::{
@@ -150,11 +152,20 @@ pub async fn process_staging_entry_core_v2(
         &staging_entry
     );
 
-    let metadata_schema = state
+    let transformation_config = state
         .store
-        .find_metadata_schema_by_transformation_config_id(
+        .find_transformation_config_by_id_and_profile_id(
             &domain_staging_entry.transformation_id,
             &domain_staging_entry.profile_id,
+        )
+        .await
+        .to_not_found_response(|| ReconEngineError::InternalServerError)?;
+
+    let metadata_schema = state
+        .store
+        .find_metadata_schema_by_id_and_profile_id(
+            &transformation_config.metadata_schema_id,
+            &transformation_config.profile_id,
         )
         .await
         .to_not_found_response(|| ReconEngineError::InternalServerError)?;

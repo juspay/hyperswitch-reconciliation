@@ -9,7 +9,8 @@ use recon_domain_models::{
     staging_entry::DomainStagingEntry,
 };
 use storage_impl::{
-    recon_rule::ReconRuleReadInterface, search_expectation::SearchExpectationReadInterface,
+    recon_rule::ReconRuleReadInterface, recon_rule_account::ReconRuleAccountReadInterface,
+    search_expectation::SearchExpectationReadInterface,
 };
 
 use crate::{
@@ -51,14 +52,25 @@ pub async fn rule_orchestration_v2(
 ) -> ProcessingResult<ProcessingDecision> {
     match staging_entry.processing_mode {
         StagingEntryProcessingMode::Transaction => {
-            // Fetch the Recon Rules that have the account as source
-            let recon_rules = state
+            // Find all the Rule Ids who has the account as source
+            let rule_rule_accounts = state
                 .store
-                .list_recon_rules_by_account_id_and_type(
-                    &staging_entry.profile_id,
+                .list_recon_rule_accounts_by_account_id_and_type(
                     &staging_entry.account_id,
                     ReconRuleAccountType::Source,
                 )
+                .await
+                .change_context(ProcessingError::DatabaseError)?;
+
+            let rule_ids = rule_rule_accounts
+                .into_iter()
+                .map(|source| source.rule_id)
+                .collect::<Vec<String>>();
+
+            // Fetch the Recon Rules
+            let recon_rules = state
+                .store
+                .list_recon_rules_by_ids(&staging_entry.profile_id, rule_ids)
                 .await
                 .change_context(ProcessingError::DatabaseError)?;
 
@@ -83,14 +95,25 @@ pub async fn rule_orchestration_v2(
             })
         }
         StagingEntryProcessingMode::Confirmation => {
-            // Fetch the Recon Rules that have the account as target
-            let recon_rules = state
+            // Find all the Rule Ids who has the account as target
+            let rule_rule_accounts = state
                 .store
-                .list_recon_rules_by_account_id_and_type(
-                    &staging_entry.profile_id,
+                .list_recon_rule_accounts_by_account_id_and_type(
                     &staging_entry.account_id,
                     ReconRuleAccountType::Target,
                 )
+                .await
+                .change_context(ProcessingError::DatabaseError)?;
+
+            let rule_ids = rule_rule_accounts
+                .into_iter()
+                .map(|target| target.rule_id)
+                .collect::<Vec<String>>();
+
+            // Fetch the Recon Rules
+            let recon_rules = state
+                .store
+                .list_recon_rules_by_ids(&staging_entry.profile_id, rule_ids)
                 .await
                 .change_context(ProcessingError::DatabaseError)?;
 

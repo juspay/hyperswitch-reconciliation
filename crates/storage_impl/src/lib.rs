@@ -2,7 +2,6 @@ pub mod account;
 pub mod api_key;
 pub mod business_profile;
 pub mod config;
-mod config_cache;
 pub mod database;
 pub mod entry;
 pub mod entry_link;
@@ -25,5 +24,5 @@ pub mod transaction;
 pub mod transaction_flow;
 pub mod transformation;
 
-pub use self::redis::{RedisConnInterface, RedisStore};
 pub use database::store::Store;
+pub use redis::{RedisConnInterface, RedisStore};

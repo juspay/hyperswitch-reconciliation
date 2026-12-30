@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use common_enums::ReconRuleAccountType;
 use diesel_models::{
     recon_rule_account::{ReconRuleAccount, ReconRuleAccountNew},
     StorageResult,
@@ -8,6 +9,12 @@ use crate::Store;
 
 #[async_trait]
 pub trait ReconRuleAccountReadInterface {
+    async fn list_recon_rule_accounts_by_account_id_and_type(
+        &self,
+        account_id: &str,
+        account_type: ReconRuleAccountType,
+    ) -> StorageResult<Vec<ReconRuleAccount>>;
+
     async fn list_recon_rule_accounts_by_profile_ids(
         &self,
         profile_ids: Vec<String>,
@@ -24,6 +31,15 @@ pub trait ReconRuleAccountWriteInterface {
 
 #[async_trait]
 impl ReconRuleAccountReadInterface for Store {
+    async fn list_recon_rule_accounts_by_account_id_and_type(
+        &self,
+        account_id: &str,
+        account_type: ReconRuleAccountType,
+    ) -> StorageResult<Vec<ReconRuleAccount>> {
+        let conn = self.read_conn().await?;
+        ReconRuleAccount::list_by_account_id_and_account_type(&conn, account_id, account_type).await
+    }
+
     async fn list_recon_rule_accounts_by_profile_ids(
         &self,
         profile_ids: Vec<String>,

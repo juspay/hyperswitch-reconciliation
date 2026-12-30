@@ -14,7 +14,6 @@ use common_types::{
 };
 use common_utils::{crypto::EncryptableValue, id_type::MerchantId};
 use error_stack::ResultExt;
-use futures::future;
 use masking::{ExposeInterface, Secret};
 use recon_domain_models::{
     behaviour::ReverseConversion,
@@ -31,6 +30,7 @@ use std::collections::{HashMap, HashSet};
 use storage_impl::{
     metadata_schema::MetadataSchemaReadInterface,
     search_expectation::SearchExpectationReadInterface,
+    transformation::TransformationConfigReadInterface,
 };
 use time::PrimitiveDateTime;
 
@@ -83,20 +83,49 @@ pub async fn resolve_searchable_keys_by_config(
     config_ids: HashSet<String>,
     profile_id: &str,
 ) -> ProcessingResult<HashMap<String, Vec<String>>> {
-    future::try_join_all(config_ids.into_iter().map(|config_id| async move {
-        let metadata_schema = state
-            .store
-            .find_metadata_schema_by_transformation_config_id(&config_id, profile_id)
-            .await
-            .change_context(ProcessingError::DatabaseError)?;
+    // TODO: Move the fetching of transformation_configs and metadata_schema to prep
+    let transformation_configs = state
+        .store
+        .list_transformation_configs_by_ids_and_profile_id(
+            config_ids.into_iter().collect(),
+            profile_id,
+        )
+        .await
+        .change_context(ProcessingError::DatabaseError)?;
 
-        ProcessingResult::Ok((
-            config_id,
-            metadata_schema.schema_data.exposed_keys().searchable,
-        ))
-    }))
-    .await
-    .map(HashMap::from_iter)
+    let schemas = state
+        .store
+        .list_metadata_schemas_by_ids_and_profile_id(
+            transformation_configs
+                .iter()
+                .map(|config| config.metadata_schema_id.clone())
+                .collect(),
+            profile_id,
+        )
+        .await
+        .change_context(ProcessingError::DatabaseError)?;
+
+    let searchable_keys_by_schema: HashMap<String, Vec<String>> = schemas
+        .into_iter()
+        .map(|schema| (schema.id, schema.schema_data.exposed_keys().searchable))
+        .collect();
+
+    transformation_configs
+        .into_iter()
+        .try_fold(HashMap::new(), |mut acc, config| {
+            let config_id = config.id;
+            let metadata_schema_id = config.metadata_schema_id;
+            let searchable_keys = searchable_keys_by_schema
+                .get(&metadata_schema_id)
+                .cloned()
+                .ok_or_else(|| {
+                    error_stack::Report::new(ProcessingError::InternalError(format!(
+                        "metadata schema {metadata_schema_id} not found for transformation config {config_id}"
+                    )))
+                })?;
+            acc.insert(config_id, searchable_keys);
+            ProcessingResult::Ok(acc)
+        })
 }
 
 pub fn searchable_keys_for_entry<'a>(
