@@ -1953,6 +1953,7 @@ dependencies = [
  "common_utils",
  "diesel",
  "error-stack",
+ "futures",
  "hyperswitch_masking",
  "recon_env",
  "rstest 0.25.0",

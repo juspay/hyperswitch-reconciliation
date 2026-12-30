@@ -1,10 +1,7 @@
-use std::collections::BTreeSet;
-
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_enums::SearchDuplicateStatus;
-use common_utils::chunking::chunked;
 use diesel::{debug_query, pg::Pg, prelude::*};
-use error_stack::{Report, ResultExt};
+use error_stack::ResultExt;
 use recon_env::logging;
 
 use crate::{
@@ -12,13 +9,9 @@ use crate::{
     errors,
     query::generics,
     schema::search_duplicate::{self, dsl},
-    search_duplicate::{
-        SearchDuplicate, SearchDuplicateNew, SearchDuplicateUpdate, SearchDuplicateUpdateInternal,
-    },
+    search_duplicate::{SearchDuplicate, SearchDuplicateNew, SearchDuplicateUpdateInternal},
     StorageResult,
 };
-
-const SEARCH_DUPLICATE_UPDATE_CHUNK_SIZE: usize = 1000;
 
 impl SearchDuplicate {
     pub async fn find_by_id(
@@ -101,45 +94,6 @@ impl SearchDuplicate {
         )
         .await
         .attach_with(|| format!("Error while updating search duplicates for primary_staging_entry_id: {primary_staging_entry_id}"))
-    }
-
-    /// Sets the status of the search duplicate of every given staging entry. Fails if any of
-    /// them has none.
-    pub async fn update_status_by_primary_staging_entry_ids(
-        conn: &impl WriteConnection,
-        primary_staging_entry_ids: impl IntoIterator<Item = String>,
-        status: SearchDuplicateStatus,
-    ) -> StorageResult<()> {
-        let unique_ids: BTreeSet<String> = primary_staging_entry_ids.into_iter().collect();
-
-        for ids in chunked(unique_ids, SEARCH_DUPLICATE_UPDATE_CHUNK_SIZE) {
-            let expected_count = ids.len();
-            let update: SearchDuplicateUpdateInternal =
-                SearchDuplicateUpdate::StatusUpdate { status }.into();
-            let query = diesel::update(
-                dsl::search_duplicate.filter(dsl::primary_staging_entry_id.eq_any(ids)),
-            )
-            .set(update);
-
-            let updated_count =
-                generics::db_metrics::track_database_call::<search_duplicate::table, _, _>(
-                    query.execute_async(conn.inner()),
-                    generics::db_metrics::DatabaseOperation::Update,
-                )
-                .await
-                .map_err(|error| Report::new(errors::DatabaseError::from(error)))
-                .attach_with(|| {
-                    format!("Error while setting {expected_count} search duplicates to {status}")
-                })?;
-
-            if updated_count != expected_count {
-                return Err(Report::new(errors::DatabaseError::NotFound).attach(format!(
-                    "Set {updated_count} of {expected_count} search duplicates to {status}"
-                )));
-            }
-        }
-
-        Ok(())
     }
 }
 
