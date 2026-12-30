@@ -482,18 +482,15 @@ impl Entry {
         })
     }
 
-    pub async fn find_first_pending_source_by_transaction_id_and_version(
+    pub async fn find_any_pending_entry_by_transaction_id_and_version(
         conn: &impl ReadConnection,
         transaction_id: &str,
         version: i32,
-        source_account_id: &str,
     ) -> StorageResult<Self> {
         let query = dsl::entry
             .filter(dsl::logical_transaction_id.eq(transaction_id.to_owned()))
             .filter(dsl::transaction_version.eq(version))
-            .filter(dsl::account_id.eq(source_account_id.to_owned()))
             .filter(dsl::status.eq(EntryStatus::Pending))
-            .order((dsl::effective_at.asc(), dsl::id.asc()))
             .limit(1);
 
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
@@ -506,7 +503,7 @@ impl Entry {
         .change_context(DatabaseError::Others)
         .attach_with(|| {
             format!(
-                "Error while finding first pending source entry for transaction_id: {transaction_id}, version: {version}, source_account_id: {source_account_id}",
+                "Error while finding a pending entry for transaction_id: {transaction_id}, version: {version}",
             )
         })?;
 
