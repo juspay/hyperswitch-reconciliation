@@ -1,7 +1,7 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_types::metadata_schema::ListMetadataSchemasFilters;
 use diesel::{debug_query, pg::Pg, prelude::*};
-use error_stack::ResultExt;
+use error_stack::{Report, ResultExt};
 use recon_env::logging;
 
 use crate::{
@@ -9,7 +9,10 @@ use crate::{
     errors,
     metadata_schema::{MetadataSchema, MetadataSchemaNew, MetadataSchemaUpdateInternal},
     query::generics,
-    schema::metadata_schema::{self, dsl},
+    schema::{
+        metadata_schema::{self, dsl},
+        transformation_config,
+    },
     StorageResult,
 };
 
@@ -30,6 +33,36 @@ impl MetadataSchema {
                     "Error while finding metadata schema by id: {id} and profile_id: {profile_id}"
                 )
             })
+    }
+
+    pub async fn find_by_transformation_config_id_and_profile_id(
+        conn: &impl ReadConnection,
+        transformation_config_id: &str,
+        profile_id: &str,
+    ) -> StorageResult<Self> {
+        let query = dsl::metadata_schema
+            .inner_join(
+                transformation_config::table
+                    .on(transformation_config::metadata_schema_id.eq(dsl::id)),
+            )
+            .filter(transformation_config::id.eq(transformation_config_id.to_owned()))
+            .filter(transformation_config::profile_id.eq(profile_id.to_owned()))
+            .filter(dsl::profile_id.eq(profile_id.to_owned()))
+            .select(metadata_schema::all_columns);
+
+        logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
+
+        generics::db_metrics::track_database_call::<metadata_schema::table, _, _>(
+            query.get_result_async(conn.inner()),
+            generics::db_metrics::DatabaseOperation::FindOne,
+        )
+        .await
+        .map_err(|error| Report::new(errors::DatabaseError::from(error)))
+        .attach_with(|| {
+            format!(
+                "Error while finding metadata schema by transformation config id: {transformation_config_id} and profile_id: {profile_id}"
+            )
+        })
     }
 
     pub async fn list_by_ids_and_profile_id(
