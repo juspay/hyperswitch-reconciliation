@@ -1145,16 +1145,17 @@ impl ReconEngineIncrementalTransactionInterface for OneToOneManySingleV1 {
             staging_entry_version: new_staging_entry.version,
         });
 
-        let diesel_existing_source_entry = state
+        let diesel_first_source_entry = state
             .store
-            .find_any_pending_entry_by_transaction_id_and_version(
+            .find_first_pending_source_by_transaction_id_and_version(
                 &old_domain_transaction.transaction_id,
                 old_domain_transaction.version,
+                &self.source_account.account_id,
             )
             .await
             .change_context(ProcessingError::DatabaseError)?;
 
-        let existing_source_entry = diesel_existing_source_entry
+        let first_source_entry = diesel_first_source_entry
             .convert_back(&encryptor)
             .await
             .change_context(ProcessingError::InternalError(
@@ -1162,7 +1163,7 @@ impl ReconEngineIncrementalTransactionInterface for OneToOneManySingleV1 {
             ))?;
 
         let (source_entries, target_entry) = build_image(
-            vec![existing_source_entry],
+            vec![first_source_entry],
             &new_staging_entry,
             &self.source_account.account_id,
             &data.target_account.id,

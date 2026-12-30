@@ -48,10 +48,11 @@ pub trait EntryReadInterface {
         account_id: &str,
     ) -> StorageResult<Vec<Entry>>;
 
-    async fn find_any_pending_entry_by_transaction_id_and_version(
+    async fn find_first_pending_source_by_transaction_id_and_version(
         &self,
         transaction_id: &str,
         version: i32,
+        source_account_id: &str,
     ) -> StorageResult<Entry>;
 
     async fn list_entries_by_ids(&self, entry_ids: Vec<String>) -> StorageResult<Vec<Entry>>;
@@ -147,14 +148,20 @@ impl EntryReadInterface for Store {
         .await
     }
 
-    async fn find_any_pending_entry_by_transaction_id_and_version(
+    async fn find_first_pending_source_by_transaction_id_and_version(
         &self,
         transaction_id: &str,
         version: i32,
+        source_account_id: &str,
     ) -> StorageResult<Entry> {
         let conn = self.read_conn().await?;
-        Entry::find_any_pending_entry_by_transaction_id_and_version(&conn, transaction_id, version)
-            .await
+        Entry::find_first_pending_source_by_transaction_id_and_version(
+            &conn,
+            transaction_id,
+            version,
+            source_account_id,
+        )
+        .await
     }
 
     async fn list_entries_by_ids(&self, entry_ids: Vec<String>) -> StorageResult<Vec<Entry>> {
