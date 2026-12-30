@@ -1,7 +1,7 @@
 use crate::schema::entry;
 use common_enums::{BalanceDirection, Currency, DieselEntryLinkingStatus, EntryStatus};
 use common_types::{
-    entry::{EntryData, EntryDataV2, EntryEffectiveAtSortField, EntryListSortField},
+    entry::{EntryData, EntryEffectiveAtSortField, EntryListSortField},
     entry_linking::{EntryLinkingData, EntryLinkingDataV1},
     pagination::CursorSort,
     units::MinorUnit,
@@ -176,7 +176,6 @@ pub struct ExpectedEntryUpdateInternal {
 
 #[derive(Debug, Clone)]
 pub enum EntryUpdate {
-    DiscardUpdate { original_data: EntryData },
     LinkingUpdate { data: EntryLinkingData },
 }
 
@@ -184,16 +183,6 @@ impl From<EntryUpdate> for EntryUpdateInternal {
     fn from(entry_update: EntryUpdate) -> Self {
         let now = date_time::now();
         match entry_update {
-            EntryUpdate::DiscardUpdate { original_data } => Self {
-                status: Some(EntryStatus::Archived),
-                data: Some(EntryData::V2(EntryDataV2::Archived)),
-                discarded_at: Some(Some(now)),
-                discarded_status: Some(Some((&original_data).into())),
-                discarded_data: Some(Some(original_data)),
-                linking_status: None,
-                linking_data: None,
-                last_modified_at: now,
-            },
             EntryUpdate::LinkingUpdate { data } => Self {
                 status: None,
                 data: None,
