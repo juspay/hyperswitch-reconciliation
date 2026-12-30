@@ -1,4 +1,4 @@
-use common_enums::{BalanceDirection, Currency, EntryStatus, StagingEntryProcessingMode};
+use common_enums::{BalanceDirection, EntryStatus, StagingEntryProcessingMode};
 use common_types::{
     entry::{
         CurrencyMismatchData, CurrencyMismatchDataV1, MetadataMismatchData, MetadataMismatchDataV1,
@@ -139,7 +139,7 @@ pub struct ManyToOneExpectedSourceAppendContext {
     new_search_duplicate: SearchDuplicateNew,
     new_source_entry: EntryNew,
     new_search_entry_keys: Vec<SearchEntryKeyNew>,
-    expected_entry_update: (Entry, ExpectedEntryUpdateInternal),
+    expected_entry_update: (DomainEntry, ExpectedEntryUpdateInternal),
 }
 
 pub struct ManyToOneConfirmationContext {
@@ -280,12 +280,19 @@ impl ReconEngine for OneToOneManySingleV1 {
             .change_context(ProcessingError::DatabaseError)?;
 
         let context = match search_group {
-            Some(search_group) => {
+            Some(diesel_search_group) => {
+                let domain_search_group: DomainSearchGroup = diesel_search_group
+                    .convert_back(&encryptor)
+                    .await
+                    .change_context(ProcessingError::InternalError(
+                        "Failed to convert diesel search group to domain search group".to_string(),
+                    ))?;
+
                 let transaction = state
                     .store
                     .find_by_id_and_profile(
-                        &search_group.primary_transaction_id,
-                        &search_group.profile_id,
+                        &domain_search_group.primary_transaction_id,
+                        &domain_search_group.profile_id,
                     )
                     .await
                     .change_context(ProcessingError::DatabaseError)?;
@@ -304,14 +311,6 @@ impl ReconEngine for OneToOneManySingleV1 {
                     self.create_incremental_transaction_context(state, data, domain_transaction)
                         .await
                 } else {
-                    let domain_search_group: DomainSearchGroup = search_group
-                        .convert_back(&encryptor)
-                        .await
-                        .change_context(ProcessingError::InternalError(
-                            "Failed to convert diesel search group to domain search group"
-                                .to_string(),
-                        ))?;
-
                     self.create_transaction_context_with_search_group(
                         state,
                         data,
@@ -570,7 +569,7 @@ impl ReconEngine for OneToOneManySingleV1 {
 
                     Entry::update_expected_for_source_append_deferred(
                         &txn,
-                        &context.expected_entry_update.0,
+                        &context.expected_entry_update.0.convert(),
                         context.expected_entry_update.1,
                         &mut balances,
                     )
@@ -1007,8 +1006,18 @@ impl ReconEngine for OneToOneManySingleV1 {
         // produced — for ManyToOne that is only the `NoTarget` outcome.
         let search_expectation = match match_outcome {
             MatchOutcome::NoTarget => {
-                let search_identifier_value =
-                    extract_common_search_identifier_value(self, &data.source_entries)?;
+                let search_identifier_value = extract_common_result(
+                    data.source_entries
+                        .iter()
+                        .map(|e| self.search_identifier.extract_source_value(e)),
+                    || ProcessingError::InternalError("Sources are empty".into()).into(),
+                    || {
+                        ProcessingError::InternalError(
+                            "Source value mismatch across sources".into(),
+                        )
+                        .into()
+                    },
+                )?;
 
                 let encrypted_source_value = encryptor
                     .encrypt_string(search_identifier_value.clone())
@@ -1160,25 +1169,43 @@ impl ReconEngineIncrementalTransactionInterface for OneToOneManySingleV1 {
             &data.target_account.id,
         )?;
 
-        if target_entry.is_some() {
-            return Err(ProcessingError::InternalError(
-                "Transaction result is not Expected before source append".to_string(),
+        let status_output = self
+            .determine_status(
+                state,
+                ManyToOneStatusDeterminationInput {
+                    source_entries,
+                    target_entry,
+                    source_account: data.source_account.clone(),
+                    rule_id: old_domain_transaction.rule_id.clone(),
+                    merchant_id: data.merchant_id.clone(),
+                },
             )
-            .into());
-        }
+            .await?;
 
-        let classified_sources =
-            classify_source_entries(source_entries.clone(), &data.source_account)?;
+        match status_output.transaction_data {
+            TransactionData::V3(data) => match data {
+                TransactionDataV3::Expected => {}
+                TransactionDataV3::Matched(_)
+                | TransactionDataV3::Posted(_)
+                | TransactionDataV3::OverAmount(_)
+                | TransactionDataV3::UnderAmount(_)
+                | TransactionDataV3::DataMismatch(_)
+                | TransactionDataV3::CurrencyMismatch
+                | TransactionDataV3::SplitMismatch
+                | TransactionDataV3::Archived
+                | TransactionDataV3::Void(_)
+                | TransactionDataV3::PartiallyReconciled(_) => {
+                    return Err(ProcessingError::InternalError(
+                        "Transaction result is not Expected before source append".to_string(),
+                    )
+                    .into());
+                }
+            },
+        };
 
-        extract_common_grouping_value(self, &source_entries)?;
-        extract_common_source_currency(&source_entries)?;
-        self.match_rules
-            .extract_expected_entry_metadata_from_multiple_sources(&source_entries)?;
-        extract_common_search_identifier_value(self, &source_entries)?;
-
-        let new_entry = classified_sources
+        let new_entry = status_output
+            .entries
             .into_iter()
-            .map(|entry| entry.to_transaction_creation_entry(&MatchOutcome::NoTarget))
             .find(|entry| {
                 entry
                     .primary_staging_entry_id()
@@ -1235,11 +1262,19 @@ impl ReconEngineIncrementalTransactionInterface for OneToOneManySingleV1 {
             .into());
         };
 
+        let old_expected_entry: DomainEntry = old_expected_entry
+            .clone()
+            .convert_back(&encryptor)
+            .await
+            .change_context(ProcessingError::InternalError(
+                "Failed to convert diesel entry to domain entry".to_string(),
+            ))?;
+
         let mut actual_credit = old_domain_transaction.credit_amount.get_amount_as_i64();
         let mut actual_debit = old_domain_transaction.debit_amount.get_amount_as_i64();
         let old_expected_amount = old_expected_entry.amount.get_amount_as_i64();
 
-        match old_expected_entry.balance_direction {
+        match old_expected_entry.entry_type {
             BalanceDirection::Credit => {
                 actual_credit = actual_credit.checked_sub(old_expected_amount).ok_or(
                     ProcessingError::InternalError(
@@ -1342,7 +1377,7 @@ impl ReconEngineIncrementalTransactionInterface for OneToOneManySingleV1 {
                 new_search_duplicate,
                 new_source_entry: new_entry,
                 new_search_entry_keys,
-                expected_entry_update: (old_expected_entry.clone(), expected_entry_update_data),
+                expected_entry_update: (old_expected_entry, expected_entry_update_data),
             },
         )))
     }
@@ -1655,8 +1690,24 @@ async fn validate_entries(
     data: &ManyToOneStatusDeterminationInput,
     encryptor: &EncryptionHandler<impl ApplicationEncryptionInterface>,
 ) -> ProcessingResult<(Vec<EntryDataWithClassification>, MatchOutcome)> {
-    let classified_sources =
-        classify_source_entries(data.source_entries.clone(), &data.source_account)?;
+    let classified_sources = data
+        .source_entries
+        .clone()
+        .into_iter()
+        .map(|entry| -> ProcessingResult<_> {
+            if entry.currency != data.source_account.currency {
+                return Err(Report::new(ProcessingError::InternalError(format!(
+                    "Currency mismatch in source entry: expected currency {}, found {}",
+                    data.source_account.currency, entry.currency
+                ))));
+            }
+
+            Ok(EntryDataWithClassification {
+                entry,
+                classification: EntryClassification::Good,
+            })
+        })
+        .collect::<ProcessingResult<Vec<_>>>()?;
 
     let expected_entry = compute_expected_entry(engine, data, encryptor).await?;
 
@@ -1731,65 +1782,6 @@ async fn validate_entries(
     Ok((entries, match_outcome))
 }
 
-fn classify_source_entries(
-    source_entries: Vec<RawEntryData>,
-    source_account: &Account,
-) -> ProcessingResult<Vec<EntryDataWithClassification>> {
-    source_entries
-        .into_iter()
-        .map(|entry| {
-            if entry.currency != source_account.currency {
-                return Err(Report::new(ProcessingError::InternalError(format!(
-                    "Currency mismatch in source entry: expected currency {}, found {}",
-                    source_account.currency, entry.currency
-                ))));
-            }
-
-            Ok(EntryDataWithClassification {
-                entry,
-                classification: EntryClassification::Good,
-            })
-        })
-        .collect()
-}
-
-fn extract_common_grouping_value(
-    engine: &OneToOneManySingleV1,
-    source_entries: &[RawEntryData],
-) -> ProcessingResult<String> {
-    extract_common_result(
-        source_entries
-            .iter()
-            .map(|e| engine.source_account.grouping_field.extract_value(e)),
-        || ProcessingError::InternalError("Sources are empty".into()).into(),
-        || {
-            ProcessingError::InternalError("Grouping field value mismatch across sources".into())
-                .into()
-        },
-    )
-}
-
-fn extract_common_source_currency(source_entries: &[RawEntryData]) -> ProcessingResult<Currency> {
-    Ok(extract_common(
-        source_entries.iter().map(|e| e.currency),
-        || ProcessingError::InternalError("Sources are empty".into()),
-        || ProcessingError::InternalError("Currency mismatch across sources".into()),
-    )?)
-}
-
-fn extract_common_search_identifier_value(
-    engine: &OneToOneManySingleV1,
-    source_entries: &[RawEntryData],
-) -> ProcessingResult<String> {
-    extract_common_result(
-        source_entries
-            .iter()
-            .map(|e| engine.search_identifier.extract_source_value(e)),
-        || ProcessingError::InternalError("Sources are empty".into()).into(),
-        || ProcessingError::InternalError("Source value mismatch across sources".into()).into(),
-    )
-}
-
 fn determine_balance_with_expected(
     expected_entry: &EntryDataWithClassification,
     target_entry: &EntryDataWithClassification,
@@ -1818,9 +1810,24 @@ async fn compute_expected_entry(
 ) -> ProcessingResult<EntryDataWithClassification> {
     let source_entries = &data.source_entries;
 
-    let grouping_value = extract_common_grouping_value(engine, source_entries)?;
+    let grouping_field = &engine.source_account.grouping_field;
 
-    let currency = extract_common_source_currency(source_entries)?;
+    let grouping_value = extract_common_result(
+        source_entries
+            .iter()
+            .map(|e| grouping_field.extract_value(e)),
+        || ProcessingError::InternalError("Sources are empty".into()).into(),
+        || {
+            ProcessingError::InternalError("Grouping field value mismatch across sources".into())
+                .into()
+        },
+    )?;
+
+    let currency = extract_common(
+        source_entries.iter().map(|e| e.currency),
+        || ProcessingError::InternalError("Sources are empty".into()),
+        || ProcessingError::InternalError("Currency mismatch across sources".into()),
+    )?;
 
     let (balance_direction, amount) = expected_entry_balance(source_entries);
 
