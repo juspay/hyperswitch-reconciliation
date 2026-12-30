@@ -36,7 +36,7 @@ pub struct ReportScheduleNew {
 
 #[derive(Debug, Clone)]
 pub enum ReportScheduleUpdate {
-    DataUpdate { schedule_data: ReportScheduleData },
+    StatusUpdate { schedule_data: ReportScheduleData },
 }
 
 #[derive(Debug, AsChangeset)]
@@ -52,7 +52,7 @@ impl From<ReportScheduleUpdate> for ReportScheduleUpdateInternal {
         let last_modified_at = date_time::now();
 
         match update {
-            ReportScheduleUpdate::DataUpdate { schedule_data } => Self {
+            ReportScheduleUpdate::StatusUpdate { schedule_data } => Self {
                 status: (&schedule_data).into(),
                 schedule_data,
                 last_modified_at,
