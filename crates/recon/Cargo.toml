@@ -28,6 +28,7 @@ strum = { version = "0.27.1", features = ["derive"] }
 rustc-hash = "1.1.0"
 
 api_models = { path = "../api_models" }
+auth = { path = "../auth" }
 common_enums = { path = "../common_enums" }
 common_types = { path = "../common_types" }
 common_utils = { path = "../common_utils" }
@@ -44,7 +45,6 @@ tracing = "0.1.41"
 thiserror = "2.0"
 utoipa = { version = "6.0.0", features = ["actix_extras"] }
 utoipa-swagger-ui = { version = "10.0.2", features = ["actix-web"] }
-jsonwebtoken = { version = "10.3.0", features = ["aws_lc_rs"] }
 clap = { version = "4.0", features = ["derive"] }
 uuid = { version = "1.6", features = ["v4"] }
 time = { version = "0.3.47", features = ["serde"] }
@@ -57,6 +57,7 @@ hex = "0.4"
 tikv-jemallocator = "0.6"
 
 [dev-dependencies]
+jsonwebtoken = { version = "10.3.0", features = ["aws_lc_rs"] }
 rstest = { workspace = true }
 pretty_assertions = { workspace = true }
 uuid = { version = "1.6", features = ["v4"] }

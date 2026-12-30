@@ -468,6 +468,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "auth"
+version = "0.1.0"
+dependencies = [
+ "actix-web",
+ "async-trait",
+ "common_types",
+ "common_utils",
+ "error-stack",
+ "external_services",
+ "hyperswitch_masking",
+ "jsonwebtoken",
+ "serde",
+ "thiserror 2.0.17",
+ "time",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4047,6 +4064,7 @@ dependencies = [
  "api_models",
  "async-bb8-diesel",
  "async-trait",
+ "auth",
  "base64 0.22.1",
  "bb8",
  "calamine",

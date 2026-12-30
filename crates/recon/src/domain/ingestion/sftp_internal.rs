@@ -12,7 +12,7 @@ use crate::{
         DownloadStageError, DownloadStageResult, ParseStageError, ParseStageResult,
     },
     routes::IngestionState,
-    services::auth::get_internal_api_key,
+    services::auth::{auth_headers, get_required_header_value},
 };
 
 #[derive(Clone, Debug)]
@@ -35,7 +35,8 @@ pub fn authenticate_sftp_internal(context: &SftpInternalIngestionContext) -> Par
     };
 
     let request_internal_api_key =
-        get_internal_api_key(&context.headers).change_context(invalid_authentication())?;
+        get_required_header_value(auth_headers::X_INTERNAL_API_KEY, &context.headers)
+            .change_context(invalid_authentication())?;
 
     if request_internal_api_key != context.internal_api_key.peek() {
         return Err(error_stack::Report::new(invalid_authentication()));

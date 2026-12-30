@@ -1,0 +1,23 @@
+[package]
+name = "auth"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# First party deps
+common_types = { path = "../common_types" }
+common_utils = { path = "../common_utils" }
+external_services = { path = "../external_services" }
+masking = { package = "hyperswitch_masking", version = "0.0.1", features = ["serde", "diesel", "time"] }
+
+# Third party deps
+actix-web = { version = "4.18.2", default-features = false }
+async-trait = "0.1.92"
+error-stack = "0.8.0"
+jsonwebtoken = { version = "10.3.0", features = ["aws_lc_rs"] }
+serde = { version = "1.0.219", features = ["derive"] }
+thiserror = "2.0"
+time = "0.3.41"
+
+[lints]
+workspace = true

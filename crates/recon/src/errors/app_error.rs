@@ -1,7 +1,7 @@
 use actix_web::ResponseError;
 use api_models::errors::{ApiError, ApiErrorResponse as ApiErrorPayload};
+use auth::AuthError;
 use common_utils::errors::{ErrorSwitch, ErrorSwitchFrom};
-use external_services::user::types::error::UserClientError;
 use http::StatusCode;
 use thiserror::Error;
 
@@ -73,12 +73,13 @@ impl ErrorSwitchFrom<ReconAppError> for ApiErrorPayload {
     }
 }
 
-impl ErrorSwitchFrom<UserClientError> for ReconAppError {
-    fn switch_from(error: &UserClientError) -> Self {
+impl ErrorSwitchFrom<AuthError> for ReconAppError {
+    fn switch_from(error: &AuthError) -> Self {
         match error {
-            UserClientError::Unauthorized => Self::InvalidToken,
-            UserClientError::Forbidden => Self::Forbidden,
-            UserClientError::InternalServerError => Self::InternalServerError,
+            AuthError::InternalServerError => Self::InternalServerError,
+            AuthError::Unauthorized => Self::Unauthorized,
+            AuthError::InvalidToken => Self::InvalidToken,
+            AuthError::Forbidden => Self::Forbidden,
         }
     }
 }
