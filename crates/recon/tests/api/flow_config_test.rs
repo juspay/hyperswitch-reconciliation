@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::{
     api::{
-        linking_processor::{create_config, setup_linking, update_config, LinkingSetup},
+        linking_processor_test::{create_config, setup_linking, update_config, LinkingSetup},
         recon_engine_test::types::{ReconRuleCustomConfig, ReconRuleEngine},
         recon_rule_test::create_test_recon_rule,
     },
@@ -598,14 +598,27 @@ fn flow_openapi_documents_routes_and_models() {
         .filter_map(|parameter| parameter["name"].as_str())
         .collect();
     assert_eq!(list_parameters, ["is_active", "rule_id"]);
+    let status = &document["paths"]["/flow_processor/status"];
+    for body in [
+        &status["post"]["requestBody"],
+        &status["get"]["responses"]["200"],
+    ] {
+        let reference = body["content"]["application/json"]["schema"]["$ref"]
+            .as_str()
+            .unwrap();
+        let schema = document
+            .pointer(reference.strip_prefix('#').unwrap())
+            .unwrap();
+        assert!(schema["properties"]["processing_mode"].is_object());
+        assert!(schema["properties"]["max_active_lanes"].is_object());
+    }
     for schema in [
         "FlowConfigCreateRequest",
         "FlowConfigUpdateRequest",
         "GetFlowConfigResponse",
         "RuleAdjacency",
         "GetTransactionFlowResponse",
-        "FlowProcessorStatusRequest",
-        "FlowProcessorStatusResponse",
+        "FlowLaneResponse",
         "FlowTriggerResponse",
         "GetEntryLinkResponse",
     ] {

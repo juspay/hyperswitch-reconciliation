@@ -1,6 +1,75 @@
-use common_types::flow::{FlowProcessingErrorType, FlowProcessingErrorTypeV1};
+use api_models::flow_processor::{
+    ApiEntryLinkFlowStatus, ApiListFlowEntryLinksFilters, FlowLaneResponse,
+};
+use common_enums::{DieselEntryLinkFlowStatus, FlowProcessorStatus};
+use common_types::flow::{
+    status::DomainEntryLinkFlowStatus, FlowProcessingErrorType, FlowProcessingErrorTypeV1,
+    ListFlowEntryLinksFilters,
+};
 
-use crate::domain::flow_processor::FlowProcessingError;
+use crate::{
+    domain::{
+        flow_processor::{lanes::FlowLane, FlowProcessingError},
+        lane_processor::processor_settings::ProcessorStatus,
+    },
+    types::transformers::ForeignFrom,
+};
+
+pub trait ApiEntryLinkFlowStatusExt {
+    fn to_domain_status(self) -> DomainEntryLinkFlowStatus;
+}
+
+impl ApiEntryLinkFlowStatusExt for ApiEntryLinkFlowStatus {
+    fn to_domain_status(self) -> DomainEntryLinkFlowStatus {
+        match self {
+            Self::Pending => DomainEntryLinkFlowStatus::Pending,
+            Self::Processed => DomainEntryLinkFlowStatus::Processed,
+            Self::Void => DomainEntryLinkFlowStatus::Void,
+            Self::Failed(data) => DomainEntryLinkFlowStatus::Failed(data),
+        }
+    }
+}
+
+impl ForeignFrom<ApiListFlowEntryLinksFilters> for ListFlowEntryLinksFilters {
+    fn foreign_from(value: ApiListFlowEntryLinksFilters) -> Self {
+        Self {
+            flow_status: value.status.map(|statuses| {
+                statuses
+                    .into_iter()
+                    .map(ApiEntryLinkFlowStatus::to_domain_status)
+                    .map(DieselEntryLinkFlowStatus::from)
+                    .collect()
+            }),
+            link_config_id: value.link_config_id,
+        }
+    }
+}
+
+impl From<FlowProcessorStatus> for ProcessorStatus {
+    fn from(status: FlowProcessorStatus) -> Self {
+        match status {
+            FlowProcessorStatus::Running => Self::Running,
+            FlowProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<ProcessorStatus> for FlowProcessorStatus {
+    fn from(status: ProcessorStatus) -> Self {
+        match status {
+            ProcessorStatus::Running => Self::Running,
+            ProcessorStatus::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<FlowLane> for FlowLaneResponse {
+    fn from(lane: FlowLane) -> Self {
+        Self {
+            profile_id: lane.profile_id,
+        }
+    }
+}
 
 impl From<FlowProcessingError> for FlowProcessingErrorType {
     fn from(error: FlowProcessingError) -> Self {

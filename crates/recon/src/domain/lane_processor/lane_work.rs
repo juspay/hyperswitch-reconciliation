@@ -21,6 +21,7 @@ pub type LaneWorkResult<T> = Result<T, Report<LaneWorkError>>;
 pub enum ProcessorType {
     Recon,
     Linking,
+    Flow,
 }
 
 #[async_trait]
