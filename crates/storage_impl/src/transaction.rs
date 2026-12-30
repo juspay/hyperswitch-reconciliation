@@ -9,10 +9,10 @@ use common_types::{
 };
 use diesel_models::{
     connection::WriteConnection,
-    entry::{Entry, EntryNew, EntryUpdate},
+    entry::{Entry, EntryNew},
     errors::DatabaseError,
     query::account_balance::AccountBalanceAccumulator,
-    search_duplicate::{SearchDuplicate, SearchDuplicateUpdate},
+    search_duplicate::SearchDuplicate,
     search_entry_key::SearchEntryKeyNew,
     search_expectation::{SearchExpectation, SearchExpectationNew, SearchExpectationUpdate},
     search_group::{SearchGroup, SearchGroupUpdate},
@@ -24,7 +24,6 @@ use diesel_models::{
     StorageResult,
 };
 use error_stack::ResultExt;
-use futures::future;
 use time::PrimitiveDateTime;
 
 use crate::Store;
@@ -364,43 +363,25 @@ impl TransactionWriteInterface for Store {
         .await
         .attach("Failed to fetch entries for transaction")?;
 
-        // Archive the entries one by one. Their balance reversals are only registered
-        // here; the single ordered account update happens when `balances` is flushed.
-        for entry in &old_entries {
-            Entry::discard_entry_by_id_deferred(
-                conn,
-                &entry.id,
-                EntryUpdate::DiscardUpdate {
-                    original_data: entry.data.clone(),
-                }
-                .into(),
-                balances,
-            )
+        // Archive the entries. Their balance reversals are only registered here; the single
+        // ordered account update happens when `balances` is flushed.
+        Entry::discard_entries_deferred(conn, &old_entries, balances)
             .await
             .attach_with(|| {
                 format!(
-                    "Failed to archive entry {} for transaction {}",
-                    entry.id, transaction.transaction_id
+                    "Failed to archive entries for transaction {}",
+                    transaction.transaction_id
                 )
             })?;
-        }
 
         // Archive search duplicates of the old entries
-        future::try_join_all(old_entries.iter().filter_map(|entry| {
-            entry
-                .primary_staging_entry_id
-                .as_ref()
-                .map(|staging_entry_id| {
-                    SearchDuplicate::update_by_primary_staging_entry_id(
-                        conn,
-                        staging_entry_id,
-                        SearchDuplicateUpdate::StatusUpdate {
-                            status: SearchDuplicateStatus::Archived,
-                        }
-                        .into(),
-                    )
-                })
-        }))
+        SearchDuplicate::update_status_by_primary_staging_entry_ids(
+            conn,
+            old_entries
+                .iter()
+                .filter_map(|entry| entry.primary_staging_entry_id.clone()),
+            SearchDuplicateStatus::Archived,
+        )
         .await
         .attach("Failed to archive search duplicates for transaction")?;
 

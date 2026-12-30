@@ -1,8 +1,9 @@
+use std::collections::HashMap;
+
 use async_bb8_diesel::AsyncRunQueryDsl;
-use common_utils::chunking::chunked;
+use common_utils::{chunking::chunked, date_time};
 use diesel::{debug_query, dsl::exists, pg::Pg, prelude::*};
 use error_stack::{Report, ResultExt};
-use futures::future;
 use recon_env::logging;
 
 use crate::{
@@ -18,11 +19,14 @@ use crate::{
     StorageResult,
 };
 
-use common_enums::{DieselEntryLinkingStatus, EntryStatus, SearchDuplicateStatus};
+use common_enums::{
+    BalanceDirection, DieselEntryLinkingStatus, EntryStatus, SearchDuplicateStatus,
+};
 use common_types::{
-    entry::{EntryListFilters, EntryListSortField, ListEntriesFilters},
+    entry::{EntryData, EntryDataV2, EntryListFilters, EntryListSortField, ListEntriesFilters},
     entry_linking::ListLinkingEntriesFilters,
     pagination::{CursorDirection, PaginationQuery},
+    units::MinorUnit,
 };
 
 const ENTRY_BATCH_CHUNK_SIZE: usize = 1000;
@@ -144,23 +148,25 @@ impl EntryNew {
         }
 
         // Reactivate search duplicates
-        future::try_join_all(inserted_entries.iter().filter_map(|entry| {
-            entry
-                .primary_staging_entry_id
-                .as_deref()
-                .map(|staging_entry_id| {
-                    SearchDuplicate::update_by_primary_staging_entry_id(
-                        conn,
-                        staging_entry_id,
-                        SearchDuplicateUpdate::StatusUpdate {
-                            status: search_duplicate_status_for(entry.status),
-                        }
-                        .into(),
-                    )
-                })
-        }))
-        .await
-        .attach("Error updating search duplicates for batch insert")?;
+        let mut staging_entry_ids_by_status: HashMap<SearchDuplicateStatus, Vec<String>> =
+            HashMap::new();
+        for entry in &inserted_entries {
+            if let Some(staging_entry_id) = &entry.primary_staging_entry_id {
+                staging_entry_ids_by_status
+                    .entry(search_duplicate_status_for(entry.status))
+                    .or_default()
+                    .push(staging_entry_id.clone());
+            }
+        }
+        for (status, staging_entry_ids) in staging_entry_ids_by_status {
+            SearchDuplicate::update_status_by_primary_staging_entry_ids(
+                conn,
+                staging_entry_ids,
+                status,
+            )
+            .await
+            .attach("Error updating search duplicates for batch insert")?;
+        }
 
         Ok(inserted_entries)
     }
@@ -482,18 +488,15 @@ impl Entry {
         })
     }
 
-    pub async fn find_first_pending_source_by_transaction_id_and_version(
+    pub async fn find_any_pending_entry_by_transaction_id_and_version(
         conn: &impl ReadConnection,
         transaction_id: &str,
         version: i32,
-        source_account_id: &str,
     ) -> StorageResult<Self> {
         let query = dsl::entry
             .filter(dsl::logical_transaction_id.eq(transaction_id.to_owned()))
             .filter(dsl::transaction_version.eq(version))
-            .filter(dsl::account_id.eq(source_account_id.to_owned()))
             .filter(dsl::status.eq(EntryStatus::Pending))
-            .order((dsl::effective_at.asc(), dsl::id.asc()))
             .limit(1);
 
         logging::debug!(query = %debug_query::<Pg, _>(&query).to_string());
@@ -506,7 +509,7 @@ impl Entry {
         .change_context(DatabaseError::Others)
         .attach_with(|| {
             format!(
-                "Error while finding first pending source entry for transaction_id: {transaction_id}, version: {version}, source_account_id: {source_account_id}",
+                "Error while finding a pending entry for transaction_id: {transaction_id}, version: {version}",
             )
         })?;
 
@@ -554,35 +557,70 @@ impl Entry {
         Ok(updated)
     }
 
-    /// Archive one entry and register the reversal of its balance effect in
-    /// `balances`. Writes nothing to the account table.
-    pub async fn discard_entry_by_id_deferred(
+    /// Archive entries and register the reversal of their balance effects in `balances`.
+    /// Writes nothing to the account table. Fails if any of them is already archived.
+    pub async fn discard_entries_deferred(
         conn: &impl WriteConnection,
-        entry_id: &str,
-        entry_update: EntryUpdateInternal,
+        entries: &[Self],
         balances: &mut AccountBalanceAccumulator,
-    ) -> StorageResult<Self> {
-        let updated_entry =
-            generics::generic_update_with_unique_predicate_get_result::<entry::table, _, _, Self>(
-                conn,
-                dsl::id
-                    .eq(entry_id.to_owned())
-                    .and(dsl::status.ne(EntryStatus::Archived)),
-                entry_update,
-            )
-            .await
-            .attach_with(|| format!("Error while discarding entry for entry_id: {entry_id}"))?;
-
-        if let Some(original_status) = updated_entry.discarded_status {
-            balances.reverse_entry(
-                &updated_entry.account_id,
-                updated_entry.balance_direction,
-                original_status,
-                updated_entry.amount,
-            )?;
+    ) -> StorageResult<()> {
+        let now = date_time::now();
+        let mut entry_ids_by_status: HashMap<EntryStatus, Vec<String>> = HashMap::new();
+        for entry in entries {
+            entry_ids_by_status
+                .entry((&entry.data).into())
+                .or_default()
+                .push(entry.id.clone());
         }
 
-        Ok(updated_entry)
+        for (original_status, entry_ids) in entry_ids_by_status {
+            for ids in chunked(entry_ids, ENTRY_BATCH_CHUNK_SIZE) {
+                let expected_count = ids.len();
+                let query = diesel::update(
+                    dsl::entry
+                        .filter(dsl::id.eq_any(ids))
+                        .filter(dsl::status.ne(EntryStatus::Archived)),
+                )
+                .set((
+                    dsl::status.eq(EntryStatus::Archived),
+                    dsl::data.eq(EntryData::V2(EntryDataV2::Archived)),
+                    dsl::discarded_at.eq(Some(now)),
+                    dsl::discarded_status.eq(Some(original_status)),
+                    dsl::discarded_data.eq(dsl::data.nullable()),
+                    dsl::last_modified_at.eq(now),
+                ))
+                .returning((dsl::account_id, dsl::balance_direction, dsl::amount));
+
+                let discarded_entries: Vec<(String, BalanceDirection, MinorUnit)> =
+                    generics::db_metrics::track_database_call::<entry::table, _, _>(
+                        query.get_results_async(conn.inner()),
+                        generics::db_metrics::DatabaseOperation::UpdateWithResults,
+                    )
+                    .await
+                    .map_err(|error| Report::new(DatabaseError::from(error)))
+                    .attach_with(|| {
+                        format!("Error while archiving {expected_count} {original_status} entries")
+                    })?;
+
+                if discarded_entries.len() != expected_count {
+                    return Err(Report::new(DatabaseError::NotFound).attach(format!(
+                        "Archived {} of {expected_count} {original_status} entries",
+                        discarded_entries.len()
+                    )));
+                }
+
+                for (account_id, balance_direction, amount) in discarded_entries {
+                    balances.reverse_entry(
+                        &account_id,
+                        balance_direction,
+                        original_status,
+                        amount,
+                    )?;
+                }
+            }
+        }
+
+        Ok(())
     }
 
     pub async fn list_entries_by_ids(
